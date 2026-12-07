@@ -17,6 +17,8 @@ saves them straight to a folder you choose. No cloud, no account, no server.
 
 </div>
 
+<p align="center"><img src="docs/images/library.png" alt="The offline player's course library" width="900"></p>
+
 ---
 
 ## ⚠️ Disclaimer — read first
@@ -51,6 +53,21 @@ the above.
 | **Offline player** | Built-in course library with resume, speed, scrub previews, quizzes |
 | **Library from disk** | Every folder in your courses folder shows up as a course (subfolders = sections), and loose videos/audio as single items, including ones you copy in yourself. Same-name `.srt`/`.vtt` files become captions. Needs the native helper for best results; without it the player reads `file://` folder listings |
 | **Optional Docker engine** | A separate legacy Python downloader for bulk/native-ffmpeg workflows |
+
+## Screenshots
+
+<table>
+<tr>
+<td width="62%"><img src="docs/images/player.png" alt="Offline player with curriculum sidebar, resume point and subtitles"></td>
+<td width="38%"><img src="docs/images/popup.png" alt="Extension popup with a course downloading"></td>
+</tr>
+<tr>
+<td align="center"><sub>Offline player: curriculum sidebar, resume, speed, subtitles</sub></td>
+<td align="center"><sub>The popup, with one course downloading</sub></td>
+</tr>
+</table>
+
+<sub>Screenshots use made-up demo courses.</sub>
 
 ## Install & activate
 
