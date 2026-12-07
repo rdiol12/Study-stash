@@ -56,6 +56,16 @@ the above.
 
 ## Screenshots
 
+**On a course page:** the extension adds a *Download course* button (bottom right) and a live per-lecture progress panel.
+
+<img src="docs/images/browser-page.png" alt="Download button and progress panel injected on a course page">
+
+**The toolbar popup**, opened over the same page:
+
+<img src="docs/images/browser-popup.png" alt="Extension popup opened from the browser toolbar">
+
+**Offline player and popup up close:**
+
 <table>
 <tr>
 <td width="62%"><img src="docs/images/player.png" alt="Offline player with curriculum sidebar, resume point and subtitles"></td>
