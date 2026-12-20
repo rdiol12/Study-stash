@@ -24,7 +24,8 @@
       <span class="pills">
         <span id="pBridge" class="pill pill-wait">bridge…</span>
         <span id="pEngine" class="pill pill-wait">engine…</span>
-        <span id="pCdm" class="pill pill-wait">CDM…</span>
+        <span id="pCdm" class="pill pill-wait">Widevine…</span>
+        <span id="pPlayReady" class="pill pill-wait">PlayReady service…</span>
       </span>
     </header>
 
@@ -36,9 +37,10 @@
         <button id="btnUpdate" class="secondary">Update engine</button>
         <button id="btnCdm" class="secondary">Re-check CDM</button>
         <label class="secondary" for="wvdFile" style="cursor:pointer">Load .wvd…</label>
-        <input id="wvdFile" type="file" accept=".wvd,.prd" hidden />
+        <input id="wvdFile" type="file" accept=".wvd" hidden />
       </div>
-      <p class="hint" id="setupHint">Standalone — the Widevine CDM, decryption and muxing run in this extension. Load your own <code>.wvd</code> device file.</p>
+      <p class="hint" id="setupHint">Standalone Widevine engine. Load a <code>.wvd</code> file here. PlayReady is checked separately through the local pyplayready service.</p>
+      <p class="hint">PlayReady service endpoint: <code>http://127.0.0.1:7723/</code>. The status indicator checks service availability only; it does not mean a device is loaded or a license is authorized.</p>
     </section>
 
     <fieldset>
