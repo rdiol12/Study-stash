@@ -168,28 +168,19 @@ export class PlayReadyManager {
       return this.getStatus();
     }
 
+    // pyplayready documents open/close but no session-status endpoint. Never
+    // infer that a persisted session survived a worker restart. Best-effort
+    // close it, then clear the stale owner record and let a new job open afresh.
     try {
-      const status = await this.service.getSessionStatus(saved.sessionId);
-      if (status && status.active) {
-        this.sessionId = saved.sessionId;
-        this.jobs = new Set(Array.isArray(saved.jobs) ? saved.jobs : []);
-        this.state = PlayReadyState.ACTIVE;
-        this.lastError = null;
-      } else {
-        this.sessionId = null;
-        this.jobs.clear();
-        this.state = PlayReadyState.INACTIVE;
-        this.lastError = null;
-        await this._saveOwner();
-      }
+      await this.service.closeSession(saved.sessionId);
+      this.lastError = null;
     } catch (err) {
-      // A transient status-check failure is not proof that the remote session
-      // disappeared. Keep its identity and owners so a later recovery can retry.
-      this.sessionId = saved.sessionId;
-      this.jobs = new Set(Array.isArray(saved.jobs) ? saved.jobs : []);
-      this.state = PlayReadyState.ERROR;
       this.lastError = err && err.message ? err.message : String(err);
     }
+    this.sessionId = null;
+    this.jobs.clear();
+    this.state = this.lastError ? PlayReadyState.ERROR : PlayReadyState.INACTIVE;
+    await this._saveOwner();
     return this.getStatus();
   }
 

@@ -1,11 +1,11 @@
-// PlayReady service adapter for the locally installed pyplayready service.
+// PlayReady service adapter. The Native Messaging host reads the per-user
+// secret and calls only the documented pyplayready open/close HTTP routes.
+import { nativePlayReadyOpen, nativePlayReadyClose } from "./native.js";
 //
-// Important:
-// - The documented pyplayready HTTP interface in extension/cdm/README.md only
-//   provides a root health-check endpoint (GET / returning { message: "OK" }).
-// - This adapter deliberately does NOT invent backend session endpoints.
-// - Session operations (createSession, getSessionStatus, closeSession) require
-//   an authorized, documented sessionClient injected via createPlayReadyServiceAdapter.
+// The upstream HTTP API documents health, open, and close only. Session
+// creation/closure are delegated to the Native Messaging host so its per-user
+// secret never enters extension JavaScript. No status/challenge/license/key
+// endpoints are assumed.
 
 const ENDPOINTS = [
   "http://127.0.0.1:7723/",
@@ -63,7 +63,7 @@ export async function playReadyServiceStatus(fetcher = fetch, timeoutMs = DEFAUL
           available: true,
           endpoint,
           message: "pyplayready service is responding",
-          sessionSupport: false,
+          sessionSupport: false, // root health alone does not verify native host or device access
         };
       }
       errors.push(`${endpoint} returned an unexpected health response`);
@@ -89,7 +89,16 @@ export async function playReadyServiceStatus(fetcher = fetch, timeoutMs = DEFAUL
 export function createPlayReadyServiceAdapter(config = {}) {
   const fetcher = config.fetcher || fetch;
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const sessionClient = config.sessionClient || null;
+  const sessionClient = config.sessionClient || {
+    async createSession() {
+      const result = await nativePlayReadyOpen();
+      return { sessionId: result.sessionId, state: "ACTIVE" };
+    },
+    async closeSession(sessionId) {
+      const result = await nativePlayReadyClose(sessionId);
+      return { closed: result.closed === true };
+    },
+  };
 
   return {
     async checkHealth() {

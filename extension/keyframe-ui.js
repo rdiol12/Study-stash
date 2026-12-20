@@ -173,7 +173,7 @@ function jobFromForm() {
   const title = $("title").value.trim();
   if (title) job.title = title;
   if ($("drm").checked) {
-    job.drm = "widevine";
+    job.drm = $("drmSystem")?.value || "auto";
     const lic = $("licenseUrl").value.trim();
     if (lic) job.license_url = lic;
   }

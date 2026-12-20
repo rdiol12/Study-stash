@@ -81,7 +81,7 @@
       <p id="playreadySessionStatus" class="hint">Checking session manager…</p>
       <p id="playreadyNativeHostStatus" class="hint" role="status" aria-live="polite">Checking Native Messaging host…</p>
       <button id="btnPlayReadyRefresh" class="secondary" type="button">Refresh PlayReady status</button>
-      <p class="hint">The current localhost endpoint is a health check only. It does not provision the PRD1 file or create a CDM session. Session operations remain disabled until a documented, authorized backend API is configured.</p>
+      <p class="hint">The Native Messaging host keeps the local service secret out of extension storage and supports the upstream documented open/close session routes. This is session lifecycle only: provider license exchange, PlayReady key handling, and media decryption/download are not yet implemented.</p>
     </section>
 
     <script type="module" src="options.js"></script>
