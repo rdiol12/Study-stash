@@ -119,13 +119,7 @@ async function download(job) {
   const id = job.job_id || `drm-${Date.now()}-${++seq}`;
   await saveJob({ id, status: "running", percent: 0, title: job.title, url: job.url,
     course: job.course, filename: job.filename, moveRel: job.moveRel, createdAt: Date.now() });
-  const playReady = String(job.drm || "").toLowerCase() === "playready";
-  const wvd = playReady ? null : await getWvd();
-  if (!playReady && !wvd) {
-    await saveJob({ id, status: "failed", error: "no CDM — load your .wvd in the Keyframe panel" });
-    emit("job.failed", { id, error: "no CDM" });
-    return { id };
-  }
+  const requestedPlayReady = String(job.drm || "").toLowerCase() === "playready";
   await acquireSlot(); // global cap shared with the 1080p pool
   try {
     await ensureOffscreen();
@@ -134,6 +128,12 @@ async function download(job) {
       target: "offscreen", type: "drm-parse", mpdUrl: job.url, headers: job.headers || [], maxHeight: job.maxHeight,
     });
     if (!parsed || !parsed.ok) throw new Error((parsed && parsed.error) || "could not parse the manifest");
+    const playReady = requestedPlayReady || (
+      String(job.drm || "").toLowerCase() === "auto" &&
+      !parsed.psshInit && !!parsed.playReadyPsshBox
+    );
+    const wvd = playReady ? null : await getWvd();
+    if (!playReady && !wvd) throw new Error("no Widevine CDM — load your .wvd in the Keyframe panel");
     const licUrl = job.license_url || (playReady ? parsed.playReadyLicenseUrl : parsed.licenseUrl);
     if (!licUrl) throw new Error("no license URL (not in manifest and none supplied)");
     let keys;
