@@ -26,13 +26,23 @@ these states separately. A recognized file is not loaded into a CDM.
 
 ## PlayReady service discovery
 
-The extension checks the local service at `http://127.0.0.1:7723/`. A successful
-health check confirms only reachability. It does not verify a device, open a CDM
-session, request a license, or indicate that content is authorized.
+The extension currently checks the local service at `http://127.0.0.1:7723/`.
+The upstream pyplayready service also documents authenticated device-session
+routes (including session open and close) using the `X-Secret-Key` header.
+The current extension adapter does not call those routes: it only checks the
+unauthenticated root health response. A successful health check confirms
+reachability only; it does not verify that a configured device can open a
+session, that a provider license will be accepted, or that content is authorized.
+
+The Windows bootstrap is in `native/playready-service.ps1`. It installs the
+upstream package in a per-user virtual environment, copies the selected PRD v3
+file to local application data, writes the upstream `serve.yml` configuration,
+and binds the service to `127.0.0.1:7723` by default. It does not place device
+bytes or the generated API secret in Chrome extension storage.
 
 The browser's localhost host permission is already present in `manifest.json`.
-The PlayReady health check never sends device files, private credentials, media
-data, or license requests.
+The current PlayReady health check never sends device files, private
+credentials, media data, or license requests.
 
 ## Lifecycle manager
 
