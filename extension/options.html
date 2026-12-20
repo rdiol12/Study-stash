@@ -73,6 +73,9 @@
     </section>
 
     <section id="playreadySection">
+      <label for="playReadyLicenseHosts">PlayReady license host allowlist (optional)</label>
+      <input id="playReadyLicenseHosts" type="text" placeholder="license.example.com, auth.example.com" />
+      <p class="hint">Comma-separated exact hostnames used by your own license service. No wildcards or URL paths. These are stored in the protected local Windows config when you click Install / Start. Leave blank to install the runtime without enabling license requests.</p>
       <label for="playReadyLicenseUrl">Provider-authorized PlayReady license URL</label>
       <input id="playReadyLicenseUrl" type="url" placeholder="https://provider.example/license" />
       <p class="hint">Optional. Used only by the built-in player after you click PlayReady. The endpoint must be the provider-approved EME license URL and accept a binary EME license-message POST without browser cookies. HTTPS is required. Provider-specific token/signature flows are not implemented here.</p>
