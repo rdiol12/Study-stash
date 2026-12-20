@@ -27,12 +27,18 @@ these states separately. A recognized file is not loaded into a CDM.
 ## PlayReady service discovery
 
 The extension currently checks the local service at `http://127.0.0.1:7723/`.
-The upstream pyplayready service also documents authenticated device-session
-routes (including session open and close) using the `X-Secret-Key` header.
-The current extension adapter does not call those routes: it only checks the
-unauthenticated root health response. A successful health check confirms
-reachability only; it does not verify that a configured device can open a
-session, that a provider license will be accepted, or that content is authorized.
+The upstream pyplayready service documents authenticated session routes:
+`GET /{device}/open` creates a session and `GET /{device}/close/{session_id}`
+closes it; both require `X-Secret-Key`. The root health route is unauthenticated.
+The upstream Python CDM API separately documents challenge generation,
+license parsing, and key enumeration, but the HTTP endpoint reference inspected
+for this integration does not establish a complete remote challenge/license
+contract. Do not invent route names or payload shapes.
+
+The current extension adapter does not call the authenticated routes: it only
+checks the unauthenticated root health response. A successful health check
+confirms reachability only; it does not verify that a configured device can open
+a session, that a provider license will be accepted, or that content is authorized.
 
 The Windows bootstrap is in `native/playready-service.ps1`. It installs the
 upstream package in a per-user virtual environment, copies the selected PRD v3
@@ -48,8 +54,10 @@ credentials, media data, or license requests.
 
 The lifecycle manager tracks extension-owned session IDs and job references.
 The service adapter fails closed for session creation, status, and close unless
-a documented, authorized session client is configured. No device provisioning,
-license exchange, key extraction, or media decryption is implemented.
+a documented session client is configured. The documented remote interface
+does not currently provide a session-status route, so restart recovery cannot
+safely infer that a persisted session is still active. No device provisioning,
+provider-specific license exchange, or media export pipeline is implemented.
 
 The job-runner is a lifecycle orchestration primitive, not a stream downloader
 and is not connected to `vv:*` or `practicu:*`. Widevine and Practicu remain
