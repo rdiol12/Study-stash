@@ -109,6 +109,37 @@
     }
     return null;
   }
+  function wrapPlayReadyPro(proB64) {
+    const pro = b64ToU8(proB64);
+    const out = new Uint8Array(32 + pro.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, out.length, false);
+    out.set([0x70, 0x73, 0x73, 0x68], 4); // pssh
+    // version 0 + flags 0 at bytes 8..11
+    const systemId = "9a04f07998404286ab92e65be0885f95";
+    for (let i = 0; i < 16; i++) out[12 + i] = parseInt(systemId.slice(i * 2, i * 2 + 2), 16);
+    view.setUint32(28, pro.length, false);
+    out.set(pro, 32);
+    let binary = "";
+    for (let i = 0; i < out.length; i++) binary += String.fromCharCode(out[i]);
+    return btoa(binary);
+  }
+
+  function findPlayReadyPsshBox(doc) {
+    const box = findPsshBox(doc, PR_SYSTEM_ID);
+    if (box) return box;
+    // Some DASH manifests signal PlayReady with mspr:pro but omit cenc:pssh.
+    for (const cp of allDesc(doc, "ContentProtection")) {
+      if (!(cp.getAttribute("schemeIdUri") || "").toLowerCase().includes(PR_SYSTEM_ID)) continue;
+      for (const el of elems(cp)) {
+        if (tag(el).toLowerCase() === "pro" && el.textContent.trim()) {
+          return wrapPlayReadyPro(el.textContent.trim());
+        }
+      }
+    }
+    return null;
+  }
+
   function psshInitData(boxB64) {
     const box = b64ToU8(boxB64);
     let o = 8; const version = box[o]; o += 4; o += 16; // version+flags, systemid
@@ -142,7 +173,7 @@
     const period = periods[0];
     const total = iso8601(mpd.getAttribute("mediaPresentationDuration")) || iso8601(period.getAttribute("duration"));
     const psshBox = findPsshBox(doc, WV_SYSTEM_ID);
-    const playReadyPsshBox = findPsshBox(doc, PR_SYSTEM_ID);
+    const playReadyPsshBox = findPlayReadyPsshBox(doc);
 
     const videos = [], audios = [], subs = [];
     for (const aset of children(period, "AdaptationSet")) {
