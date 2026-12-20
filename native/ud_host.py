@@ -313,10 +313,23 @@ def op_playready_install(msg):
     powershell = shutil.which("powershell.exe") or shutil.which("powershell")
     if not powershell:
         raise RuntimeError("Windows PowerShell was not found")
+    hosts = msg.get("licenseHosts") or []
+    if not isinstance(hosts, list) or len(hosts) > 20:
+        raise ValueError("License host allowlist must be a list of at most 20 hostnames")
+    clean_hosts = []
+    for host in hosts:
+        if not isinstance(host, str) or len(host) > 253 or not re.fullmatch(r"(?=.{1,253}$)[A-Za-z0-9.-]+", host):
+            raise ValueError("Invalid license host allowlist entry")
+        labels = host.rstrip(".").split(".")
+        if any(not label or len(label) > 63 or label.startswith("-") or label.endswith("-") for label in labels):
+            raise ValueError("Invalid license host allowlist entry")
+        clean_hosts.append(host.rstrip(".").lower())
     command = [
         powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
         "-File", script, "-Action", "Install", "-DevicePath", device_path,
     ]
+    if clean_hosts:
+        command.extend(["-LicenseHost"] + clean_hosts)
     try:
         result = subprocess.run(
             command, capture_output=True, text=True, timeout=900,
