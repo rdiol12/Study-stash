@@ -23,3 +23,23 @@ validation only; it does not load a device into a CDM.
 The browser's localhost host permission is already present in
 `manifest.json`. The PlayReady health check uses a short timeout and never
 sends device files, private credentials, media data, or license requests.
+
+
+## Lifecycle manager
+
+The extension includes a client-side lifecycle manager in
+`playready-manager.js`. It tracks extension-owned session IDs and job
+references, and can reconcile a previously recorded session after the service
+worker wakes **only if** the configured backend implements the corresponding
+session-status operation.
+
+The current service adapter intentionally fails closed for session creation,
+status, and close operations unless an explicitly supplied `sessionClient`
+implements those documented operations. The localhost root health endpoint is
+not a CDM session API. No license challenge, license response, device
+provisioning, or content decryption is implemented by this integration.
+
+The Keyframe page now shows service reachability separately from manager
+session state. A session remains inactive until a supported backend adapter is
+provided. The new message routes are `playready:status`,
+`playready:acquire`, `playready:release`, and `playready:shutdown`.
