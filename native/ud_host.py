@@ -24,6 +24,9 @@ import os
 import shutil
 import struct
 import sys
+import re
+import urllib.error
+import urllib.request
 
 VERSION = "1.2.1"
 
@@ -227,8 +230,90 @@ def op_exists(msg):
     return {"present": present}
 
 
+
+# PlayReady local-service bridge. The secret is read from a per-user file created
+# by playready-service.ps1; it is never sent to extension JavaScript.
+_PLAYREADY_BASE = "http://127.0.0.1:7723"
+
+
+def _playready_config():
+    root = os.environ.get("LOCALAPPDATA")
+    if not root:
+        raise RuntimeError("LOCALAPPDATA is unavailable")
+    path = os.path.join(root, "StudyStash", "PlayReady", "client.json")
+    with open(path, "r", encoding="utf-8") as stream:
+        config = json.load(stream)
+    device = config.get("device")
+    secret = config.get("secret")
+    if not isinstance(device, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", device):
+        raise RuntimeError("PlayReady device configuration is invalid")
+    if not isinstance(secret, str) or not re.fullmatch(r"[A-Za-z0-9_-]{32,100}", secret):
+        raise RuntimeError("PlayReady local-service secret is invalid")
+    return device, secret
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _playready_request(path, secret=None):
+    if not path.startswith("/") or "://" in path or "\\" in path:
+        raise ValueError("invalid PlayReady route")
+    headers = {"Accept": "application/json"}
+    if secret:
+        headers["X-Secret-Key"] = secret
+    request = urllib.request.Request(_PLAYREADY_BASE + path, headers=headers, method="GET")
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(request, timeout=4) as response:
+            raw = response.read(65536)
+            return json.loads(raw.decode("utf-8")) if raw else {}
+    except urllib.error.HTTPError as exc:
+        detail = exc.read(4096).decode("utf-8", "replace")
+        try:
+            payload = json.loads(detail)
+            detail = payload.get("message") or detail
+        except Exception:
+            pass
+        raise RuntimeError("pyplayready HTTP " + str(exc.code) + ": " + detail)
+
+
+def op_playready_status(msg):
+    try:
+        device, _ = _playready_config()
+        health = _playready_request("/")
+        return {"available": health.get("message") == "OK", "configured": True, "device": device}
+    except Exception as exc:
+        return {"available": False, "configured": False, "error": str(exc)}
+
+
+def op_playready_open(msg):
+    device, secret = _playready_config()
+    payload = _playready_request("/" + device + "/open", secret)
+    data = payload.get("data") if isinstance(payload, dict) else None
+    session_id = data.get("session_id") if isinstance(data, dict) else None
+    if payload.get("message") != "Success" or not isinstance(session_id, str) or not re.fullmatch(r"[0-9a-fA-F]{32,64}", session_id):
+        raise RuntimeError("pyplayready returned an invalid open-session response")
+    return {"sessionId": session_id, "device": data.get("device") or {}}
+
+
+def op_playready_close(msg):
+    device, secret = _playready_config()
+    session_id = msg.get("sessionId")
+    if not isinstance(session_id, str) or not re.fullmatch(r"[0-9a-fA-F]{32,64}", session_id):
+        raise ValueError("invalid PlayReady session ID")
+    payload = _playready_request("/" + device + "/close/" + session_id, secret)
+    message = payload.get("message", "") if isinstance(payload, dict) else ""
+    if not isinstance(message, str) or "Successfully closed Session" not in message:
+        raise RuntimeError("pyplayready did not confirm session closure")
+    return {"closed": True, "sessionId": session_id}
+
 HANDLERS = {
     "ping": lambda msg: {"version": VERSION, "python": sys.version.split()[0]},
+    "playready-status": op_playready_status,
+    "playready-open": op_playready_open,
+    "playready-close": op_playready_close,
     "list": op_list,
     "scan": op_scan,
     "drives": lambda msg: op_drives(),
