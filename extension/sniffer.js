@@ -133,7 +133,7 @@ function pack(manifest, license) {
     headers: manifest.headers || [],
     license_url: license ? license.url : undefined,
     license_headers: license ? license.headers : [],
-    drm: license ? "widevine" : undefined,
+    drm: license ? "auto" : undefined,
   };
 }
 
