@@ -169,7 +169,7 @@ test("16. recovery clears stale owner and reports close failure", async () => {
   await mgr1.acquire("j1");
 
   const flaky = makeService({
-    async getSessionStatus() { throw new Error("temporary network error"); },
+    async closeSession() { throw new Error("temporary network error"); },
   });
   const mgr2 = new PlayReadyManager(flaky, storage);
   const st = await mgr2.recover();
@@ -188,6 +188,7 @@ test("adapter health check distinguishes reachability from session support", asy
 test("adapter fails closed when no sessionClient is configured", async () => {
   const adapter = createPlayReadyServiceAdapter({
     fetcher: async () => ({ ok: true, status: 200, async text() { return JSON.stringify({ message: "OK" }); } }),
+    sessionClient: {},
   });
   await assert.rejects(() => adapter.createSession({}), /not documented/);
 });
