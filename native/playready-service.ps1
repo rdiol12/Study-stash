@@ -85,9 +85,7 @@ if ([string]::IsNullOrWhiteSpace($DevicePath)) {
 }
 
 $source = (Resolve-Path -LiteralPath $DevicePath).Path
-if ([IO.Path]::GetExtension($source) -ne ".prd") {
-    throw "The device file must have a .prd extension."
-}
+# The file extension is informational; Device.load() below validates its contents.
 
 if (Test-Service) {
     # Stop only a process whose PID and start-time match our own record.
@@ -155,9 +153,9 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host ($validation | Out-String)
 
 $deviceName = [IO.Path]::GetFileNameWithoutExtension($source)
-if ($deviceName -notmatch '^[A-Za-z0-9_.-]{1,100}$') {
-    throw "The device filename must contain only letters, digits, dots, underscores, or hyphens."
-}
+$deviceName = [regex]::Replace($deviceName, '[^A-Za-z0-9_.-]+', '_').Trim(' ', '.', '_', '-')
+if ($deviceName.Length -gt 80) { $deviceName = $deviceName.Substring(0, 80) }
+if ([string]::IsNullOrWhiteSpace($deviceName)) { $deviceName = "device" }
 
 $deviceTarget = Join-Path $devicesDir ([IO.Path]::GetFileName($source))
 if ([IO.Path]::GetFullPath($source) -ne [IO.Path]::GetFullPath($deviceTarget)) {
