@@ -7,10 +7,27 @@ documented serve command.
 
 ## Install
 
-From the repository root, run PowerShell:
+In Study Stash Settings, choose your pyplayready PRD v3 file and click
+**Install / Start pyplayready**. The extension sends the selected bytes directly
+to the already-installed Native Messaging host. They are written under
+`%LOCALAPPDATA%\\StudyStash\\PlayReady\\devices` and are never stored in
+Chrome extension storage.
+
+The setup creates an isolated Python virtual environment, installs upstream
+pyplayready and aiohttp, and starts the service. If Python 3 is missing, the
+setup attempts a per-user Python 3.12 installation through Windows `winget`.
+If winget is unavailable or installation is blocked, install Python 3.12 once
+and click the button again.
+
+The existing Native Messaging host must already be registered with Brave or
+Chrome. That one-time Windows registration cannot be performed by an extension
+alone; use `native\\install.ps1` and restart the browser if the host is
+not connected.
+
+For manual setup from PowerShell:
 
 ~~~powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\native\playready-service.ps1 -Action Install -DevicePath "C:\path\to\your-device.prd" -LicenseHost "license.example.com"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\\native\\playready-service.ps1 -Action Install -DevicePath "C:\\path\\to\\your-device.prd"
 ~~~
 
 The script:
@@ -31,16 +48,23 @@ copy and generated configuration contain sensitive device material and must be
 protected as credentials. The secret is stored in plaintext in the user's local
 configuration file; do not commit, upload, log, or share that file.
 
-LicenseHost is an exact hostname allowlist, not a URL or wildcard. Add every
-license-server hostname used by your own service. The one-shot license adapter
+LicenseHost is an exact hostname allowlist, not a URL or wildcard. The Settings
+page accepts comma-separated hostnames and writes them to the protected local
+configuration when Install / Start is clicked. Leave the field empty to install
+and start the runtime without enabling license requests; the license helper
+fails closed until a hostname is configured. The one-shot license adapter
 rejects HTTP, redirects, non-allowlisted hosts, and non-public DNS answers.
-To change the allowlist after installation, stop the local service and run the
-Install command again with the updated LicenseHost values.
+
+After installation, the extension starts the service when the browser starts and
+checks it periodically. If the process has stopped, it attempts to restart it
+without reinstalling packages. If the virtual environment is damaged, use
+Install / Start again with the PRD file selected.
 
 ## Status and stop
 
 ~~~powershell
 .\native\playready-service.ps1 -Action Status
+.\native\playready-service.ps1 -Action Start
 .\native\playready-service.ps1 -Action Stop
 ~~~
 
