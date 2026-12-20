@@ -6,6 +6,7 @@ import { playReadyServiceStatus, createPlayReadyServiceAdapter } from "./playrea
 function makeMemoryStorage() {
   const map = new Map();
   return {
+    map,
     async get(k) { return { [k]: map.get(k) }; },
     async set(obj) { for (const [k, v] of Object.entries(obj)) map.set(k, v); },
     async remove(k) { map.delete(k); },
@@ -142,6 +143,38 @@ test("14. jobs that do not require PlayReady not starting a session", async () =
   if (requiresPlayReady) await mgr.acquire("hls-1");
   assert.equal(svc.calls.length, 0);
   assert.equal(mgr.getStatus().state, PlayReadyState.INACTIVE);
+});
+
+test("15. serialized acquire and release during startup prevent leaks", async () => {
+  const svc = makeService({
+    async createSession() {
+      await new Promise((r) => setTimeout(r, 20));
+      return { sessionId: "s-race" };
+    },
+  });
+  const mgr = new PlayReadyManager(svc);
+  const pAcq = mgr.acquire("j-race");
+  const pRel = mgr.release("j-race");
+  await Promise.all([pAcq, pRel]);
+  assert.equal(mgr.getStatus().state, PlayReadyState.INACTIVE);
+  assert.equal(mgr.getStatus().sessionId, null);
+  assert.ok(svc.calls.some((c) => Array.isArray(c) && c[0] === "close" && c[1] === "s-race"));
+});
+
+test("16. recover preserves owner record on transient backend error", async () => {
+  const storage = makeMemoryStorage();
+  const svc = makeService();
+  const mgr1 = new PlayReadyManager(svc, storage);
+  await mgr1.acquire("j1");
+
+  const flaky = makeService({
+    async getSessionStatus() { throw new Error("temporary network error"); },
+  });
+  const mgr2 = new PlayReadyManager(flaky, storage);
+  const st = await mgr2.recover();
+  assert.equal(st.state, PlayReadyState.ERROR);
+  assert.equal(st.sessionId, "s-1");
+  assert.ok(storage.map.has("playready.owner"));
 });
 
 test("adapter health check distinguishes reachability from session support", async () => {
