@@ -9,7 +9,7 @@
 
 import { registerDownloadName } from "./name-guard.js";
 import { getSettings, setCourseRoot } from "./common.js";
-import { nativeWriteFile, nativePlayReadyLicense } from "./native.js";
+import { nativeWriteFile } from "./native.js";
 import { acquireSlot, releaseSlot } from "./gate.js";
 import "./wvcdm.js"; // runs its IIFE -> self.WVCDM in the service worker (the
 // license request must happen here so it carries the browser's Udemy session).
@@ -120,6 +120,12 @@ async function download(job) {
   await saveJob({ id, status: "running", percent: 0, title: job.title, url: job.url,
     course: job.course, filename: job.filename, moveRel: job.moveRel, createdAt: Date.now() });
   const requestedPlayReady = String(job.drm || "").toLowerCase() === "playready";
+  if (requestedPlayReady) {
+    const error = "PlayReady-protected downloads require a provider-authorized export/download API; pyplayready license keys cannot be passed to the external decryptor.";
+    await saveJob({ id, status: "failed", error });
+    emit("job.failed", { id, error });
+    return { id };
+  }
   await acquireSlot(); // global cap shared with the 1080p pool
   try {
     await ensureOffscreen();
@@ -131,36 +137,25 @@ async function download(job) {
       target: "offscreen", type: "drm-parse", mpdUrl: job.url, headers: job.headers || [], maxHeight: job.maxHeight,
     });
     if (!parsed || !parsed.ok) throw new Error((parsed && parsed.error) || "could not parse the manifest");
-    const playReady = requestedPlayReady || (
-      String(job.drm || "").toLowerCase() === "auto" &&
-      !parsed.psshInit && !!parsed.playReadyPsshBox
-    );
-    const wvd = playReady ? null : await getWvd();
-    if (!playReady && !wvd) throw new Error("no Widevine CDM — load your .wvd in the Keyframe panel");
-    const licUrl = job.license_url || (playReady ? parsed.playReadyLicenseUrl : parsed.licenseUrl);
-    if (!licUrl) throw new Error("no license URL (not in manifest and none supplied)");
-    let keys;
+    const playReady = String(job.drm || "").toLowerCase() === "auto" &&
+      !parsed.psshInit && !!parsed.playReadyPsshBox;
     if (playReady) {
-      if (!parsed.playReadyPsshBox) throw new Error("no PlayReady PSSH found in the DASH manifest");
-      const result = await nativePlayReadyLicense({
-        pssh: parsed.playReadyPsshBox,
-        licenseUrl: licUrl,
-        headers: headersToObj(job.license_headers && job.license_headers.length ? job.license_headers : job.headers),
-      });
-      keys = result.keys || [];
-    } else {
-      if (!parsed.psshInit) throw new Error("no Widevine PSSH found in the DASH manifest");
-      // The browser-native Widevine path keeps provider cookies in the service worker.
-      const result = await self.WVCDM.widevineKeys({
-        wvd: self.WVCDM.b64ToU8(wvd.b64),
-        initData: self.WVCDM.b64ToU8(parsed.psshInit),
-        licenseUrl: licUrl,
-        licenseHeaders: headersToObj(job.license_headers),
-      });
-      keys = result.keys || [];
+      throw new Error("PlayReady stream detected, but protected downloads require the provider-authorized export/download API. pyplayready license keys are not passed to the external decryptor.");
     }
+    const wvd = await getWvd();
+    if (!wvd) throw new Error("no Widevine CDM — load your .wvd in the Keyframe panel");
+    const licUrl = job.license_url || parsed.licenseUrl;
+    if (!licUrl) throw new Error("no license URL (not in manifest and none supplied)");
+    if (!parsed.psshInit) throw new Error("no Widevine PSSH found in the DASH manifest");
+    // The browser-native Widevine path keeps provider cookies in the service worker.
+    const result = await self.WVCDM.widevineKeys({
+      wvd: self.WVCDM.b64ToU8(wvd.b64),
+      initData: self.WVCDM.b64ToU8(parsed.psshInit),
+      licenseUrl: licUrl,
+      licenseHeaders: headersToObj(job.license_headers),
+    });
+    const keys = result.keys || [];
     if (!keys.length) throw new Error("license returned no content keys");
-    const keysByKid = {}; for (const k of keys) keysByKid[k.kid] = k.key;
     // 3. download + decrypt + mux in the offscreen document
     const res = await chrome.runtime.sendMessage({
       target: "offscreen", type: "drm-decrypt", jobId: id, index: 0,
