@@ -148,6 +148,77 @@ $("btnUseCapture").addEventListener("click", () => {
   banner("Captured manifest copied into the Stream / page URL field.", "ok");
 });
 
+// ------------------------------------------------------------- EME capability diagnostics
+const EME_PROBES = [
+  { name: "PlayReady", keySystem: "com.microsoft.playready" },
+  { name: "PlayReady recommendation", keySystem: "com.microsoft.playready.recommendation" },
+  { name: "Widevine", keySystem: "com.widevine.alpha" },
+  { name: "Clear Key (standard EME test)", keySystem: "org.w3.clearkey" },
+];
+
+async function probeKeySystem(keySystem) {
+  if (typeof navigator.requestMediaKeySystemAccess !== "function") {
+    return { supported: false, reason: "EME API unavailable" };
+  }
+  const configurations = [
+    {
+      initDataTypes: ["cenc"],
+      distinctiveIdentifier: "optional",
+      persistentState: "optional",
+      sessionTypes: ["temporary"],
+      audioCapabilities: [{ contentType: 'audio/mp4; codecs="mp4a.40.2"' }],
+      videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }],
+    },
+    {
+      initDataTypes: ["cenc"],
+      sessionTypes: ["temporary"],
+      videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.42E01E"' }],
+    },
+  ];
+  let lastError = "";
+  for (const config of configurations) {
+    try {
+      const access = await navigator.requestMediaKeySystemAccess(keySystem, [config]);
+      return { supported: true, keySystem: access.keySystem, configuration: access.getConfiguration() };
+    } catch (error) {
+      lastError = error?.name || error?.message || "Not accepted";
+    }
+  }
+  return { supported: false, reason: lastError || "Not accepted" };
+}
+
+async function runEmeDiagnostics() {
+  const status = $("emeProbeStatus");
+  const results = $("emeProbeResults");
+  const button = $("btnEmeProbe");
+  button.disabled = true;
+  status.textContent = "Testing browser EME and key-system availability…";
+  results.replaceChildren();
+  try {
+    const apiAvailable = typeof navigator.requestMediaKeySystemAccess === "function";
+    const summary = document.createElement("p");
+    summary.textContent = `EME API: ${apiAvailable ? "available" : "not available"} · Secure context: ${window.isSecureContext ? "yes" : "no"} · Browser: ${navigator.userAgent}`;
+    results.append(summary);
+    if (!apiAvailable) {
+      status.textContent = "This page cannot access the Encrypted Media Extensions API.";
+      return;
+    }
+    for (const item of EME_PROBES) {
+      const result = await probeKeySystem(item.keySystem);
+      const line = document.createElement("p");
+      line.textContent = `${item.name} (${item.keySystem}): ${result.supported ? "SUPPORTED — browser granted MediaKeySystemAccess" : "not supported / rejected (" + result.reason + ")"}`;
+      results.append(line);
+    }
+    status.textContent = "EME capability test complete. This checks browser key-system access only—not a provider license or successful decryption.";
+  } catch (error) {
+    status.textContent = `EME test failed: ${error.message}`;
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$("btnEmeProbe").addEventListener("click", runEmeDiagnostics);
+
 // ------------------------------------------------------------- local PlayReady test-file inspection
 function findPlayReadyPsshBoxes(buffer) {
   const view = new DataView(buffer);
@@ -196,8 +267,11 @@ $("playReadyTestFile").addEventListener("change", async (event) => {
   try {
     const boxes = findPlayReadyPsshBoxes(await file.arrayBuffer());
     if (!boxes.length) throw new Error("No PlayReady PSSH box was found in this MP4.");
+    const playReadyProbe = await probeKeySystem("com.microsoft.playready");
+    const eme = playReadyProbe.supported ? "browser grants PlayReady EME access" : "PlayReady EME is not available in this browser";
+
     selectedPlayReadyPssh = boxes[0];
-    status.textContent = "File: " + file.name + " · PlayReady PSSH found (" + boxes.length + " box(es)). Ready to test Microsoft’s license endpoint.";
+    status.textContent = "File: " + file.name + " · PlayReady PSSH found (" + boxes.length + " box(es)) · " + eme + ". Ready to test Microsoft’s license endpoint.";
     $("btnPlayReadyTest").disabled = false;
     if (testVideoObjectUrl) URL.revokeObjectURL(testVideoObjectUrl);
     testVideoObjectUrl = URL.createObjectURL(file);
