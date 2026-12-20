@@ -68,6 +68,14 @@ function renderPlayReadyStatus(status) {
     : `Local service: unavailable. ${service.error || service.message || "Start the local service and refresh."}`;
 
   sessionEl.textContent = `Session manager: ${manager.state || "unknown"} · active jobs: ${Array.isArray(manager.activeJobs) ? manager.activeJobs.length : 0} · provisioning: not implemented/configured${manager.error ? ` · error: ${manager.error}` : ""}`;
+
+  const nativeEl = $("playreadyNativeHostStatus");
+  if (nativeEl) {
+    const host = status?.nativeHost;
+    nativeEl.textContent = host?.available
+      ? `Native Messaging host: connected · v${host.version || "unknown"} · Python ${host.python || "unknown"}`
+      : `Native Messaging host: unavailable · ${host?.error || "not checked"}`;
+  }
 }
 
 async function refreshPlayReadyStatus() {
