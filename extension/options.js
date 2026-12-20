@@ -211,7 +211,9 @@ async function testHelper() {
   $("btnSavePlayReadyUrl").addEventListener("click", async () => {
     const value = $("playReadyLicenseUrl").value.trim();
     if (value) {
-      const parsed = new URL(value);
+      let parsed;
+      try { parsed = new URL(value); }
+      catch { setBanner("Enter a valid HTTPS license URL.", "error"); return; }
       if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
         setBanner("Use an HTTPS license URL without embedded credentials.", "error");
         return;
