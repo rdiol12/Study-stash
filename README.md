@@ -57,7 +57,6 @@ Study Stash includes DRM-aware download integrations as well as diagnostic tooli
 | `tests/` | Automated regression and integration tests |
 | `docs/` | Project documentation and README artwork |
 | `main.py` | Main Python application entry point |
-| `practicu_dl.py` | PracticU download integration |
 | `udemy_drm.py` | Udemy-related media/DRM metadata and integration code |
 
 ## Getting started
