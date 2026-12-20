@@ -69,7 +69,8 @@
       </div>
       <p id="prdStatus" class="hint" role="status" aria-live="polite">Checking PRD1 status…</p>
       <button id="btnPlayReadyInstall" class="primary" type="button">Install / Start pyplayready</button>
-      <p class="hint">Select your pyplayready PRD v3 file above, then install. The file is sent directly to the local Native Messaging host and stored under your Windows user profile; only identification metadata remains in extension storage.</p>
+      <p class="hint">Select your pyplayready PRD v3 file above, then install. The file is sent directly to the local Native Messaging host and stored under your Windows user profile; only identification metadata remains in extension storage. Progress shows elapsed time and the current expected stage. If setup fails, the returned installer error is shown below.</p>
+      <pre id="playreadyInstallLog" class="hint" role="log" aria-live="polite" style="white-space:pre-wrap;max-height:220px;overflow:auto;user-select:text">No installation log yet.</pre>
     </section>
 
     <section id="playreadySection">
