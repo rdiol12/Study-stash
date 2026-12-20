@@ -104,6 +104,28 @@ export async function streamForTab(tabId) {
   return pack(s.manifests[s.manifests.length - 1], s.licenses[s.licenses.length - 1] || null);
 }
 
+/** Best plain-HLS playlist seen on a tab, for sites without DRM (PracticU).
+ *  Players request the master playlist and then keep re-requesting the media
+ *  ("chunklist") playlist, so the newest entry is usually the chunklist; prefer
+ *  the master beside it when we saw one, so the best variant can be chosen. */
+export async function hlsForTab(tabId) {
+  const s = perTab.get(tabId);
+  const list = s ? s.manifests.filter((m) => m.type === "hls") : [];
+  if (!list.length) {
+    const st = await streamForTab(tabId);
+    return st && /\.m3u8(\?|$)/i.test(st.url) ? { url: st.url, headers: st.headers || [] } : null;
+  }
+  const dir = (u) => u.split("?")[0].replace(/[^/]*$/, "");
+  const isMedia = (u) => /chunklist|media[_-]|index[_-]?\d/i.test(u.split("?")[0].split("/").pop());
+  const newest = list[list.length - 1];
+  let pick = newest;
+  if (isMedia(newest.url)) {
+    const master = [...list].reverse().find((m) => !isMedia(m.url) && dir(m.url) === dir(newest.url));
+    if (master) pick = master;
+  }
+  return { url: pick.url, headers: pick.headers || [] };
+}
+
 function pack(manifest, license) {
   return {
     url: manifest.url,

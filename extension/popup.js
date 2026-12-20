@@ -688,6 +688,7 @@ async function discardItem(it) {
     if (it.mode === "drm") await chrome.runtime.sendMessage({ type: "vv:remove", id: it.jobId });
     else if (it.mode === "hd") await skipHdEntry(it.jobId, it.index);
     else if (it.mode === "local") await cancelLocalFile(it.jobId, it.path);
+    else if (it.mode === "practicu") await chrome.runtime.sendMessage({ type: "practicu:remove", id: it.jobId });
   } catch { /* already gone */ }
   chrome.runtime.sendMessage({ type: "refresh-badge" }).catch(() => {});
   await refreshJobs();
@@ -704,6 +705,7 @@ async function discardCourse(rows) {
       if (it.mode === "drm") await chrome.runtime.sendMessage({ type: "vv:remove", id: it.jobId });
       else if (it.mode === "hd") { await cancelHdJob(it.jobId).catch(() => {}); await removeHdJob(it.jobId); }
       else if (it.mode === "local") { await cancelLocalJob(it.jobId).catch(() => {}); await removeLocalJob(it.jobId); }
+      else if (it.mode === "practicu") await chrome.runtime.sendMessage({ type: "practicu:remove", id: it.jobId });
     } catch { /* already gone */ }
   }
   chrome.runtime.sendMessage({ type: "refresh-badge" }).catch(() => {});
@@ -1028,6 +1030,10 @@ function wire() {
         const j = await localJobStatus(stub.id);
         if (j && j.status === "done") { await removeLocalJob(stub.id); removed += 1; }
       }
+    } catch { /* none */ }
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "practicu:clear" });
+      removed += (res && res.ok && res.data && res.data.removed) || 0;
     } catch { /* none */ }
     try { const res = await api("/api/jobs/clear", { method: "POST" }); removed += res.removed || 0; } catch { /* container off */ }
     state.selected = null;
