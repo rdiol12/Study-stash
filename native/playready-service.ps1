@@ -60,7 +60,7 @@ if ($Action -eq "Stop") {
 }
 
 if ([string]::IsNullOrWhiteSpace($DevicePath)) {
-    throw "DevicePath is required. Supply the path to your own pyplayready PRD v3 device file."
+    throw "DevicePath is required. Select your own pyplayready PRD v3 file in Study Stash."
 }
 
 $source = (Resolve-Path -LiteralPath $DevicePath).Path
@@ -75,18 +75,32 @@ if ($header.Length -lt 4 -or $header[0] -ne 0x50 -or $header[1] -ne 0x52 -or
 }
 
 if (Test-Service) {
-    throw "A service is already responding on port $Port. Use -Action Status to inspect it, or choose another port. This script will not stop an unrelated process."
+    Write-Host "pyplayready is already responding at $baseUrl" -ForegroundColor Green
+    exit 0
 }
 
 New-Item -ItemType Directory -Force -Path $devicesDir | Out-Null
 if (-not (Test-Path -LiteralPath (Join-Path $venvDir "Scripts\python.exe"))) {
     $python = Get-Command python.exe -ErrorAction SilentlyContinue
+    if (-not $python) { $python = Get-Command py.exe -ErrorAction SilentlyContinue }
+
     if (-not $python) {
-        $python = Get-Command py.exe -ErrorAction SilentlyContinue
+        $winget = Get-Command winget.exe -ErrorAction SilentlyContinue
+        if (-not $winget) {
+            throw "Python 3 is missing and winget is unavailable. Install Python 3.12 once, then click Install / Start again."
+        }
+        Write-Host "Python 3 not found. Installing Python 3.12 for the current Windows user with winget..."
+        & $winget.Source install --id Python.Python.3.12 --exact --scope user --silent --accept-package-agreements --accept-source-agreements
+        if ($LASTEXITCODE -ne 0) { throw "Automatic Python installation failed. Install Python 3.12 and retry." }
+        $candidate = Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe"
+        if (Test-Path -LiteralPath $candidate) {
+            $python = Get-Item -LiteralPath $candidate
+        } else {
+            $python = Get-Command python.exe -ErrorAction SilentlyContinue
+            if (-not $python) { $python = Get-Command py.exe -ErrorAction SilentlyContinue }
+        }
     }
-    if (-not $python) {
-        throw "Python 3.8+ was not found. Install Python and make python.exe or py.exe available on PATH."
-    }
+    if (-not $python) { throw "Python installation completed but python.exe could not be located. Restart Windows or add Python to PATH, then retry." }
 
     if ($python.Name -eq "py.exe") {
         & $python.Source -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)"
@@ -138,9 +152,8 @@ users:
 "@
 [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
 $licenseHosts = @($LicenseHost | ForEach-Object { $_.Trim().ToLowerInvariant().TrimEnd('.') } | Where-Object { $_ })
-if ($licenseHosts.Count -eq 0) {
-    throw "At least one -LicenseHost hostname is required for PlayReady license requests."
-}
+# License-host allowlisting is optional during installation. Until configured,
+# the one-shot license helper fails closed and refuses every license URL.
 foreach ($hostName in $licenseHosts) {
     if ($hostName.Length -gt 253 -or $hostName -notmatch '^[a-z0-9.-]+$' -or $hostName.Contains('..')) {
         throw "Invalid license host allowlist entry: $hostName"
