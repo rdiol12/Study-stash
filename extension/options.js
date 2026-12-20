@@ -49,10 +49,9 @@ async function refreshPrdStatus() {
       $("prdStatus").textContent = pyPlayReady.error;
     } else if (pyPlayReady?.installed) {
       const date = pyPlayReady.importedAt ? new Date(pyPlayReady.importedAt).toLocaleString() : "unknown";
-      $("prdStatus").textContent = "Recognized pyplayready PRD v" + pyPlayReady.formatVersion +
-        " · " + pyPlayReady.name + " · " + (pyPlayReady.size / 1024).toFixed(1) +
-        " KiB · identified " + date +
-        ". File bytes and credentials were not stored. Full structural validation: not performed · provisioning: not implemented.";
+      $("prdStatus").textContent = "pyplayready validation: PASSED · " + pyPlayReady.name +
+        " · " + (pyPlayReady.size / 1024).toFixed(1) + " KiB · validated " + date +
+        ". File bytes and credentials were not stored by the extension. Provisioning: not confirmed.";
     } else {
       renderPrdStatus(customPrd1);
     }
@@ -141,14 +140,9 @@ async function refreshPlayReadyStatus() {
 
 async function installPlayReadySelection() {
   const file = $("prdFile").files?.[0];
-  if (!file) throw new Error("Choose your pyplayready PRD v3 .prd file first.");
-  if (file.size > 512 * 1024) throw new Error("The PRD file exceeds the 512 KiB setup limit.");
+  if (!file) throw new Error("Choose your PlayReady device file first. Its filename and extension do not determine validity.");
+  if (file.size < 1 || file.size > 512 * 1024) throw new Error("The device file must be non-empty and no larger than 512 KiB.");
   const buffer = await file.arrayBuffer();
-  const bytes = new Uint8Array(buffer);
-  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x52 || bytes[2] !== 0x44 || bytes[3] !== 0x03) {
-    throw new Error("This installer accepts pyplayready PRD v3 files only (PRD\\x03).");
-  }
-  await importPyPlayReadyPrd(buffer, file.name); // metadata only; bytes go directly to Native Messaging
   const licenseHosts = ($("playReadyLicenseHosts").value || "")
     .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
   for (const host of licenseHosts) {
@@ -158,7 +152,17 @@ async function installPlayReadySelection() {
     }
   }
   await chrome.storage.local.set({ playReadyLicenseHosts: licenseHosts.join(", ") });
-  const result = await nativePlayReadyInstall({ name: file.name, prdBase64: bytesToBase64(buffer), licenseHosts });
+  // The native installer runs upstream pyplayready Device.load() against the
+  // selected bytes. Store metadata only after that check succeeds.
+  const result = await nativePlayReadyInstall({
+    name: file.name,
+    prdBase64: bytesToBase64(buffer),
+    licenseHosts,
+  });
+  if (result?.deviceValidated !== true) {
+    throw new Error("The installer did not confirm pyplayready device validation.");
+  }
+  await importPyPlayReadyPrd(buffer, file.name, result);
   $("prdFile").value = "";
   return result;
 }
@@ -172,9 +176,7 @@ async function importPrdSelection() {
     bytes[0] === 0x50 && bytes[1] === 0x52 && bytes[2] === 0x44 && bytes[3] === 0x03;
 
   if (isPyPlayReadyV3) {
-    await importPyPlayReadyPrd(buffer, file.name);
-    $("prdFile").value = "";
-    return "pyplayready-prd";
+    throw new Error("A PRD header match is not validation. Use Install / Start pyplayready to run Device.load() on the file.");
   }
 
   if (file.size > 2 * 1024 * 1024) throw new Error("Custom PRD1 file exceeds the 2 MiB limit.");
