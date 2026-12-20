@@ -351,7 +351,10 @@ def op_playready_install(msg):
         "started": True,
         "device": name,
         "deviceBytes": len(device_bytes),
-        "message": "pyplayready environment installed and local service started",
+        # The installer exits successfully only after Device.load() parsed
+        # the complete file and reported valid device metadata.
+        "deviceValidated": True,
+        "message": "pyplayready validated the device file, installed the environment, and started the local service",
     }
 
 
