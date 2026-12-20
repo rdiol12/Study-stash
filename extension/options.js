@@ -93,6 +93,22 @@ function renderPlayReadyStatus(status) {
   }
 }
 
+function renderPlayReadyInstallButton(setup) {
+  const button = $("btnPlayReadyInstall");
+  if (!button || !setup) return;
+  const ready = Boolean(setup.pythonInstalled && setup.packageInstalled &&
+    setup.deviceInstalled && setup.available);
+  if (ready) {
+    button.disabled = true;
+    button.textContent = "Installed / Running";
+    button.title = "pyplayready, the device file, and the local service are already installed and running.";
+  } else if (button.textContent !== "Installing…") {
+    button.disabled = false;
+    button.textContent = "Install / Start pyplayready";
+    button.removeAttribute("title");
+  }
+}
+
 async function refreshPlayReadyStatus() {
   const [playReadyResult, nativeResult, setupResult] = await Promise.allSettled([
     playReadyMessage("playready:status"),
@@ -111,6 +127,7 @@ async function refreshPlayReadyStatus() {
       setupEl.textContent = setup
         ? `Setup: Python ${setup.pythonInstalled ? "installed" : "missing"} · pyplayready ${setup.packageInstalled ? "installed" : "missing"} · PRD file ${setup.deviceInstalled ? "present" : "missing"} · service ${setup.available ? "running" : "stopped"}`
         : `Setup status unavailable: ${setupResult.reason?.message || "native helper error"}`;
+      renderPlayReadyInstallButton(setup);
     }
   } else {
     $("playreadyServiceStatus").textContent = `Could not read PlayReady status: ${playReadyResult.reason?.message || "unknown error"}`;
