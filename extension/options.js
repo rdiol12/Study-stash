@@ -125,7 +125,7 @@ async function refreshPlayReadyStatus() {
     if (setupEl) {
       const setup = setupResult.status === "fulfilled" ? setupResult.value : null;
       setupEl.textContent = setup
-        ? `Setup: Python ${setup.pythonInstalled ? "installed" : "missing"} · pyplayready ${setup.packageInstalled ? "installed" : "missing"} · PRD file ${setup.deviceInstalled ? "present" : "missing"} · service ${setup.available ? "running" : "stopped"}`
+        ? `Setup: Python ${setup.pythonInstalled ? "installed" : "missing"} · pyplayready ${setup.packageInstalled ? "installed" : "missing"} · PRD file ${setup.deviceInstalled ? "present" : "missing"} · PRD validation: ${setup.deviceValidated ? `passed (${setup.validatedDeviceName}, security level ${setup.securityLevel})` : setup.validationError ? "failed — " + setup.validationError : "not completed"} · service ${setup.available ? "running" : "stopped"}`
         : `Setup status unavailable: ${setupResult.reason?.message || "native helper error"}`;
       renderPlayReadyInstallButton(setup);
     }
