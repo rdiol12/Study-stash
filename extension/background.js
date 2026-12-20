@@ -16,6 +16,7 @@ import {
 import * as vv from "./keyframe.js";
 import { initSniffer, streamForTab, hasStream, hlsForTab } from "./sniffer.js";
 import { importPrdFile, getPrdStatus, clearPrd } from "./prd-store.js";
+import { playReadyServiceStatus } from "./playready-service.js";
 import {
   startPracticuJob, listPracticuJobs, cancelPracticuJob, removePracticuJob, clearPracticuJobs,
 } from "./practicu-runner.js";
@@ -644,6 +645,7 @@ async function handleVv(msg, sender) {
     case "vv:engine-install": return vv.Keyframe.engineInstall();
     case "vv:engine-update":  return vv.Keyframe.engineUpdate();
     case "vv:cdm-status":     return vv.Keyframe.cdmStatus();
+    case "vv:playready-status": return playReadyServiceStatus();
     case "vv:cdm-validate":   return vv.Keyframe.cdmValidate();
     case "vv:set-wvd":        return vv.Keyframe.setWvd(msg.b64, msg.name);
     case "vv:submit": {
