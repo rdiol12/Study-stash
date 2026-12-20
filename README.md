@@ -26,9 +26,10 @@ Study Stash combines a browser extension with local helper services and a course
 - **Browser-based stream detection** — watches supported course pages for HLS and DASH manifest requests and lets you review detected stream information.
 - **Download job management** — queue, monitor, and track media jobs from the extension, including progress and job status.
 - **HLS workflows** — handles supported HLS playlists and media segments, with encrypted HLS rejected rather than treated as clear media.
-- **DASH inspection** — parses MPD manifests, identifies audio/video tracks, and inspects protection metadata such as PSSH boxes.
+- **DASH and DRM integration** — parses MPD manifests, identifies audio/video tracks, and handles DRM-aware stream workflows. The existing Widevine pipeline is part of the download engine; PlayReady support currently includes device/service and license diagnostics, with browser support dependent on the platform.
 - **Local file handling** — the native helper supports file operations beyond the browser's normal download-folder restrictions.
 - **Course organization** — keeps course-related downloads and names connected to the library workflow.
+- **Widevine** — includes the existing Widevine DASH/DRM download integration for supported streams.
 - **PlayReady diagnostics** — includes PRD device discovery/status, native-service health checks, EME capability checks, MP4/PSSH inspection, and a Microsoft test-license diagnostic.
 - **Automated checks** — includes regression tests for PlayReady key-field normalization and extension-side lifecycle/service behavior.
 
@@ -40,19 +41,18 @@ At a high level, the extension detects and presents supported media sources, the
 
 ## Media and DRM notes
 
-Study Stash distinguishes between **clear media workflows** and **DRM diagnostics**.
+Study Stash includes DRM-aware download integrations as well as diagnostic tooling. The two DRM systems currently documented by the project have different maturity levels:
 
-- Clear HLS/DASH media can use the supported download and assembly paths.
-- For protected media, the extension can inspect manifest and protection metadata and report browser/native PlayReady capability.
-- The Microsoft PlayReady test checks whether a test license is accepted and whether the local integration can parse the returned test response. Test key records are discarded.
-- A successful license diagnostic does **not** mean Chrome supports PlayReady EME on the current device, nor does it mean a protected provider stream can be downloaded as a clear file.
-- Protected playback remains subject to the provider's supported player, license policy, browser, and device capabilities. This project does not document or promise DRM removal.
+- **Widevine:** the repository includes an existing Widevine DASH/DRM download pipeline for supported streams.
+- **PlayReady:** the current work adds PRD device discovery, native-service checks, EME capability reporting, MP4/PSSH inspection, and Microsoft test-license diagnostics. These checks do not by themselves establish end-to-end protected-stream download support.
+- Clear HLS/DASH media uses the supported download and assembly paths.
+- Actual playback and access to protected content remain dependent on the provider's authorization, license policy, and supported browser/device configuration. Use the integrations only with content you are authorized to access and save.
 
 ## Project layout
 
 | Path | Purpose |
 | --- | --- |
-| `extension/` | Chrome extension UI, capture, job coordination, offscreen media workflows, and diagnostics |
+| `extension/` | Chrome extension UI, capture, job coordination, HLS/DASH workflows, Widevine integration, and DRM diagnostics |
 | `native/` | Local native-messaging helper and PlayReady diagnostic integration |
 | `tests/` | Automated regression and integration tests |
 | `docs/` | Project documentation and README artwork |
