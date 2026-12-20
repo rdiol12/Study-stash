@@ -406,6 +406,42 @@ def op_playready_status(msg):
             package_installed = check.returncode == 0
         except Exception:
             pass
+
+    # Validate the complete locally stored device file with upstream pyplayready.
+    # Return only public device metadata; never expose or copy credential material.
+    device_validated = False
+    validated_device_name = None
+    security_level = None
+    validation_error = None
+    if package_installed and device_present and device_path:
+        try:
+            expected_dir = os.path.realpath(os.path.join(app_root, "devices"))
+            resolved_device = os.path.realpath(device_path)
+            if os.path.commonpath([expected_dir, resolved_device]) != expected_dir:
+                raise RuntimeError("Configured device path is outside the private devices directory")
+            validation_code = (
+                "import json,sys; from pyplayready.device import Device; "
+                "d=Device.load(sys.argv[1]); "
+                "print(json.dumps({'name': d.get_name(), 'securityLevel': d.security_level}))"
+            )
+            validation = subprocess.run(
+                [python, "-c", validation_code, resolved_device],
+                capture_output=True, text=True, timeout=20,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if validation.returncode != 0:
+                detail = (validation.stderr or validation.stdout or "Device.load failed").strip()
+                validation_error = detail[-800:]
+            else:
+                parsed = json.loads(validation.stdout.strip().splitlines()[-1])
+                validated_device_name = parsed.get("name")
+                security_level = parsed.get("securityLevel")
+                device_validated = isinstance(validated_device_name, str) and isinstance(security_level, int)
+                if not device_validated:
+                    validation_error = "pyplayready returned incomplete device metadata"
+        except Exception as exc:
+            validation_error = str(exc)[:800]
+
     try:
         health = _playready_request("/")
         available = health.get("message") == "OK"
@@ -413,12 +449,16 @@ def op_playready_status(msg):
             "available": available, "configured": device_present,
             "device": device_name, "pythonInstalled": os.path.isfile(python),
             "packageInstalled": package_installed, "deviceInstalled": device_present,
+            "deviceValidated": device_validated, "validatedDeviceName": validated_device_name,
+            "securityLevel": security_level, "validationError": validation_error,
         }
     except Exception as exc:
         return {
             "available": False, "configured": device_present,
             "device": device_name, "pythonInstalled": os.path.isfile(python),
             "packageInstalled": package_installed, "deviceInstalled": device_present,
+            "deviceValidated": device_validated, "validatedDeviceName": validated_device_name,
+            "securityLevel": security_level, "validationError": validation_error,
             "error": str(exc),
         }
 
