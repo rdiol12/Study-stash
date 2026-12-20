@@ -132,7 +132,16 @@ async function installPlayReadySelection() {
     throw new Error("This installer accepts pyplayready PRD v3 files only (PRD\\x03).");
   }
   await importPyPlayReadyPrd(buffer, file.name); // metadata only; bytes go directly to Native Messaging
-  const result = await nativePlayReadyInstall({ name: file.name, prdBase64: bytesToBase64(buffer) });
+  const licenseHosts = ($("playReadyLicenseHosts").value || "")
+    .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
+  for (const host of licenseHosts) {
+    if (host.length > 253 || !/^(?=.{1,253}$)[a-z0-9.-]+$/.test(host) ||
+        host.split(".").some((label) => !label || label.length > 63 || label.startsWith("-") || label.endsWith("-"))) {
+      throw new Error("License allowlist entries must be exact DNS hostnames, separated by commas.");
+    }
+  }
+  await chrome.storage.local.set({ playReadyLicenseHosts: licenseHosts.join(", ") });
+  const result = await nativePlayReadyInstall({ name: file.name, prdBase64: bytesToBase64(buffer), licenseHosts });
   $("prdFile").value = "";
   return result;
 }
@@ -245,8 +254,9 @@ async function testHelper() {
       await Promise.all([refreshPrdStatus(), refreshPlayReadyStatus()]);
     }
   });
-  const playReadyConfig = await chrome.storage.local.get("playReadyLicenseUrl");
+  const playReadyConfig = await chrome.storage.local.get(["playReadyLicenseUrl", "playReadyLicenseHosts"]);
   $("playReadyLicenseUrl").value = playReadyConfig.playReadyLicenseUrl || "";
+  $("playReadyLicenseHosts").value = playReadyConfig.playReadyLicenseHosts || "";
   $("btnSavePlayReadyUrl").addEventListener("click", async () => {
     const value = $("playReadyLicenseUrl").value.trim();
     if (value) {
