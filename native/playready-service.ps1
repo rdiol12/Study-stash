@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet("Install", "Status", "Stop")]
+    [ValidateSet("Install", "Status", "Stop", "Start")]
     [string]$Action = "Install",
     [string]$DevicePath,
     [string[]]$LicenseHost = @(),
@@ -57,6 +57,27 @@ if ($Action -eq "Stop") {
     Stop-ServiceProcess
     Write-Host "Stopped the pyplayready process started by this setup script (if it was still running)."
     exit 0
+}
+
+if ($Action -eq "Start") {
+    if (Test-Service) {
+        Write-Host "pyplayready is already running at $baseUrl" -ForegroundColor Green
+        exit 0
+    }
+    if (-not (Test-Path -LiteralPath $clientConfigPath)) {
+        throw "PlayReady has not been installed yet. Select your PRD and click Install / Start in Study Stash."
+    }
+    $existingConfig = Get-Content -LiteralPath $clientConfigPath -Raw | ConvertFrom-Json
+    if ([string]::IsNullOrWhiteSpace($DevicePath)) { $DevicePath = [string]$existingConfig.device_path }
+    if ($LicenseHost.Count -eq 0 -and $existingConfig.license_hosts) { $LicenseHost = @($existingConfig.license_hosts) }
+    $existingPython = Join-Path $venvDir "Scripts\python.exe"
+    if (-not (Test-Path -LiteralPath $existingPython)) {
+        throw "The pyplayready environment is missing. Click Install / Start in Study Stash to repair it."
+    }
+    & $existingPython -c "import pyplayready"
+    if ($LASTEXITCODE -ne 0) {
+        throw "pyplayready is missing from its virtual environment. Click Install / Start in Study Stash to repair it."
+    }
 }
 
 if ([string]::IsNullOrWhiteSpace($DevicePath)) {
@@ -121,12 +142,14 @@ if (-not (Test-Path -LiteralPath (Join-Path $venvDir "Scripts\python.exe"))) {
 $venvPython = Join-Path $venvDir "Scripts\python.exe"
 $cli = Join-Path $venvDir "Scripts\pyplayready.exe"
 
-& $venvPython -m pip install --upgrade pip
-if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
+if ($Action -eq "Install") {
+    & $venvPython -m pip install --upgrade pip
+    if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
 
-# Install upstream pyplayready as a dependency; do not vendor or modify its code.
-& $venvPython -m pip install pyplayready aiohttp
-if ($LASTEXITCODE -ne 0) { throw "Installing pyplayready and its HTTP-server dependency failed." }
+    # Install upstream pyplayready as a dependency; do not vendor or modify its code.
+    & $venvPython -m pip install pyplayready aiohttp
+    if ($LASTEXITCODE -ne 0) { throw "Installing pyplayready and its HTTP-server dependency failed." }
+}
 
 $deviceName = [IO.Path]::GetFileNameWithoutExtension($source)
 if ($deviceName -notmatch '^[A-Za-z0-9_.-]{1,100}$') {
