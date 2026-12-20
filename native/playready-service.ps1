@@ -138,8 +138,25 @@ users:
 "@
 [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
 $licenseHosts = @($LicenseHost | ForEach-Object { $_.Trim().ToLowerInvariant().TrimEnd('.') } | Where-Object { $_ })
+if ($licenseHosts.Count -eq 0) {
+    throw "At least one -LicenseHost hostname is required for PlayReady license requests."
+}
 foreach ($hostName in $licenseHosts) {
-    if ($hostName -notmatch '^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?
+    if ($hostName.Length -gt 253 -or $hostName -notmatch '^[a-z0-9.-]+$' -or $hostName.Contains('..')) {
+        throw "Invalid license host allowlist entry: $hostName"
+    }
+    foreach ($label in $hostName.Split('.')) {
+        if ($label.Length -lt 1 -or $label.Length -gt 63 -or $label.StartsWith('-') -or $label.EndsWith('-')) {
+            throw "Invalid license host label in: $hostName"
+        }
+    }
+}
+$clientConfig = [ordered]@{
+    device = $deviceName
+    secret = $secret
+    device_path = $deviceTarget
+    license_hosts = $licenseHosts
+} | ConvertTo-Json -Compress
 [IO.File]::WriteAllText($clientConfigPath, $clientConfig, [Text.UTF8Encoding]::new($false))
 
 # Restrict the secret-bearing files and device copy to this Windows account.
