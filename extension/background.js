@@ -15,6 +15,7 @@ import {
 } from "./local-runner.js";
 import * as vv from "./keyframe.js";
 import { initSniffer, streamForTab, hasStream, hlsForTab } from "./sniffer.js";
+import { importPrdFile, getPrdStatus, clearPrd } from "./prd-store.js";
 import {
   startPracticuJob, listPracticuJobs, cancelPracticuJob, removePracticuJob, clearPracticuJobs,
 } from "./practicu-runner.js";
@@ -291,6 +292,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
         reply({ summary });
       })
       .catch(() => reply({ summary: null }));
+    return true;
+  }
+  // PRD1 file management. This route validates and stores the container only.
+  if (msg && typeof msg.type === "string" && msg.type.startsWith("prd:")) {
+    (async () => {
+      switch (msg.type) {
+        case "prd:status": return getPrdStatus();
+        case "prd:import": return importPrdFile(msg.base64, msg.name);
+        case "prd:clear": return clearPrd();
+        default: throw new Error(`unknown PRD op: ${msg.type}`);
+      }
+    })().then((data) => reply({ ok: true, data }))
+      .catch((err) => reply({ ok: false, error: err.message || String(err) }));
     return true;
   }
   // Keyframe bridge ops, called by the popup/options pages. One async router;
