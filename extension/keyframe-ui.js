@@ -90,6 +90,8 @@ async function refreshStatus() {
     }
   } catch {
     pill($("pPlayReady"), "PlayReady service ?", "pill-wait");
+    const devicePill = $("pPlayReadyDevice");
+    if (devicePill) pill(devicePill, "PlayReady device status unavailable", "pill-wait");
   }
   try {
     const session = await pr("playready:status");
