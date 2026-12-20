@@ -44,6 +44,26 @@
       <p class="hint">PlayReady service endpoint: <code>http://127.0.0.1:7723/</code>. The status indicator checks service availability only; it does not mean a device is loaded or a license is authorized.</p>
     </section>
 
+    <section>
+      <h2>Automatic stream capture</h2>
+      <p class="hint">Play a video in another tab. Study Stash watches for DASH/HLS manifests and license-request metadata in that tab; this panel updates automatically. It does not capture license bodies or decrypt content.</p>
+      <div class="actions">
+        <button id="btnCaptureRefresh" class="secondary">Refresh capture</button>
+        <button id="btnUseCapture" class="secondary" disabled>Use captured manifest</button>
+      </div>
+      <p id="captureStatus" class="muted">Waiting for a detected stream…</p>
+      <p id="captureDetails" class="muted"></p>
+    </section>
+
+    <section>
+      <h2>Microsoft PlayReady test file</h2>
+      <p class="hint">Choose the official test MP4 you downloaded. This checks the file container and PlayReady PSSH metadata locally; it does not request a license or remove encryption.</p>
+      <label for="playReadyTestFile">Test MP4</label>
+      <input id="playReadyTestFile" type="file" accept="video/mp4,.mp4" />
+      <p id="playReadyTestStatus" class="muted">No test file selected.</p>
+      <video id="playReadyTestVideo" controls playsinline style="display:none;width:100%;max-height:360px;background:#111"></video>
+    </section>
+
     <fieldset>
       <legend>Download</legend>
       <label for="url">Stream / page URL</label>

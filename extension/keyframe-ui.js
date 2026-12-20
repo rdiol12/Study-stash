@@ -89,6 +89,139 @@ async function refreshStatus() {
   }
 }
 
+// ------------------------------------------------------------- automatic stream capture
+let capturedManifestUrl = "";
+let testVideoObjectUrl = "";
+
+function safeEndpoint(value) {
+  if (!value) return "not detected";
+  try {
+    const u = new URL(value);
+    return `${u.origin}${u.pathname} (query hidden)`;
+  } catch {
+    return "detected (URL omitted)";
+  }
+}
+
+async function refreshCapture() {
+  const status = $("captureStatus");
+  const details = $("captureDetails");
+  const use = $("btnUseCapture");
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab || tab.id == null) {
+      status.textContent = "No active browser tab.";
+      use.disabled = true;
+      return;
+    }
+    const stream = await vv("vv:stream-info", { tabId: tab.id });
+    if (!stream || !stream.url) {
+      capturedManifestUrl = "";
+      status.textContent = "No DASH/HLS manifest detected in this tab yet. Start playback, then wait a few seconds.";
+      details.textContent = "";
+      use.disabled = true;
+      return;
+    }
+    capturedManifestUrl = stream.url;
+    status.textContent = `Detected ${String(stream.type || "media").toUpperCase()} manifest in: ${tab.title || tab.url || "active tab"}`;
+    details.textContent = `Manifest: ${safeEndpoint(stream.url)} · License request: ${safeEndpoint(stream.license_url)} · DRM signal: ${stream.drm ? "license request observed" : "not observed"}`;
+    use.disabled = false;
+    // Fill the URL field only when it is empty or still contains our last
+    // automatically captured value; never overwrite text the user is editing.
+    if (document.activeElement !== $("url") &&
+        (!$("url").value || $("url").value === $("url").dataset.autoCaptured)) {
+      $("url").value = stream.url;
+      $("url").dataset.autoCaptured = stream.url;
+    }
+  } catch (err) {
+    status.textContent = `Capture status unavailable: ${err.message}`;
+    details.textContent = "";
+    use.disabled = true;
+  }
+}
+
+$("btnCaptureRefresh").addEventListener("click", refreshCapture);
+$("btnUseCapture").addEventListener("click", () => {
+  if (!capturedManifestUrl) return;
+  $("url").value = capturedManifestUrl;
+  $("url").dataset.autoCaptured = capturedManifestUrl;
+  banner("Captured manifest copied into the Stream / page URL field.", "ok");
+});
+
+// ------------------------------------------------------------- local PlayReady test-file inspection
+function findPsshBoxes(buffer) {
+  const view = new DataView(buffer);
+  const ids = new Set();
+  const containers = new Set(["moov", "trak", "mdia", "minf", "stbl", "sinf", "schi", "moof", "traf", "mvex", "edts"]);
+  function scan(start, end, depth = 0) {
+    if (depth > 12) return;
+    let offset = start;
+    while (offset + 8 <= end) {
+      let size = view.getUint32(offset);
+      const type = String.fromCharCode(view.getUint8(offset + 4), view.getUint8(offset + 5), view.getUint8(offset + 6), view.getUint8(offset + 7));
+      let header = 8;
+      if (size === 1) {
+        if (offset + 16 > end) break;
+        const high = view.getUint32(offset + 8);
+        const low = view.getUint32(offset + 12);
+        const large = high * 4294967296 + low;
+        if (!Number.isSafeInteger(large)) break;
+        size = large;
+        header = 16;
+      } else if (size === 0) {
+        size = end - offset;
+      }
+      if (size < header || offset + size > end) break;
+      if (type === "pssh" && size >= header + 20) {
+        const p = offset + header + 4; // FullBox version/flags precede SystemID.
+        const hex = [];
+        for (let i = 0; i < 16; i++) hex.push(view.getUint8(p + i).toString(16).padStart(2, "0"));
+        ids.add(hex.join(""));
+      } else if (containers.has(type)) {
+        scan(offset + header, offset + size, depth + 1);
+      }
+      offset += size;
+    }
+  }
+  scan(0, buffer.byteLength);
+  return [...ids];
+}
+
+$("playReadyTestFile").addEventListener("change", async (event) => {
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  const status = $("playReadyTestStatus");
+  const video = $("playReadyTestVideo");
+  status.textContent = `Inspecting ${file.name} (${(file.size / 1048576).toFixed(1)} MiB)…`;
+  try {
+    const bytes = await file.arrayBuffer();
+    const pssh = findPsshBoxes(bytes);
+    const playReadyId = "9a04f079-9840-4286-ab92-e65be0885f95";
+    const hasPlayReady = pssh.some((id) => id.replace(/-/g, "") === playReadyId.replace(/-/g, ""));
+    let eme = "not checked";
+    if (navigator.requestMediaKeySystemAccess) {
+      try {
+        await navigator.requestMediaKeySystemAccess("com.microsoft.playready", [{
+          initDataTypes: ["cenc"],
+          videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.640028"', robustness: "" }]
+        }]);
+        eme = "browser reports PlayReady EME support";
+      } catch {
+        eme = "PlayReady EME is not available in this browser";
+      }
+    } else {
+      eme = "Encrypted Media Extensions API unavailable";
+    }
+    status.textContent = `File: ${file.name} · ${(file.size / 1048576).toFixed(1)} MiB · PSSH boxes: ${pssh.length} · PlayReady PSSH: ${hasPlayReady ? "found" : "not found"} · ${eme}. This is metadata inspection only.`;
+    if (testVideoObjectUrl) URL.revokeObjectURL(testVideoObjectUrl);
+    testVideoObjectUrl = URL.createObjectURL(file);
+    video.src = testVideoObjectUrl;
+    video.style.display = "block";
+  } catch (err) {
+    status.textContent = `Could not inspect this file: ${err.message}`;
+  }
+});
+
 // ------------------------------------------------------------- jobs
 
 const STATUS_ORDER = { running: 0, resolving: 1, queued: 2, paused: 3, failed: 4, done: 5, cancelled: 6 };
@@ -244,5 +377,7 @@ const cj = $("clearJobs"); if (cj) cj.addEventListener("click", async (e) => { e
 refreshStatus();
 refreshJobs();
 refreshWatches();
+refreshCapture();
+setInterval(refreshCapture, 2500);
 setInterval(refreshJobs, 1500);
 setInterval(refreshStatus, 10000);

@@ -675,6 +675,10 @@ async function handleVv(msg, sender) {
   switch (msg.type) {
     case "vv:grab-udemy":
       return grabUdemyCourse(msg.courseUrl);
+    case "vv:stream-info": {
+      const tabId = msg.tabId != null ? msg.tabId : (sender && sender.tab && sender.tab.id);
+      return tabId != null ? await streamForTab(tabId) : null;
+    }
     case "vv:has-stream": {
       const tabId = msg.tabId != null ? msg.tabId : (sender && sender.tab && sender.tab.id);
       return { has: tabId != null ? await hasStream(tabId) : false };
