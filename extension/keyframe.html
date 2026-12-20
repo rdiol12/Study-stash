@@ -62,6 +62,9 @@
       <input id="playReadyTestFile" type="file" accept="video/mp4,.mp4" />
       <div class="actions"><button id="btnPlayReadyTest" class="secondary" disabled>Test Microsoft license</button></div>
       <p id="playReadyTestStatus" class="muted">No test file selected.</p>
+      <div class="actions"><button id="btnEmeProbe" class="secondary" type="button">Run EME capability test</button></div>
+      <p id="emeProbeStatus" class="muted">EME capability test has not been run.</p>
+      <div id="emeProbeResults" class="muted" aria-live="polite"></div>
       <p class="hint">Auto-load folder: <code>%LOCALAPPDATA%\\StudyStash\\PlayReady\\devices</code>. Copy a valid <code>.prd</code> file there; the next status refresh selects the newest valid device.</p>
       <video id="playReadyTestVideo" controls playsinline style="display:none;width:100%;max-height:360px;background:#111"></video>
     </section>
