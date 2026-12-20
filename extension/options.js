@@ -68,14 +68,34 @@ function renderPlayReadyStatus(status) {
     : `Local service: unavailable. ${service.error || service.message || "Start the local service and refresh."}`;
 
   sessionEl.textContent = `Session manager: ${manager.state || "unknown"} · active jobs: ${Array.isArray(manager.activeJobs) ? manager.activeJobs.length : 0} · provisioning: not implemented/configured${manager.error ? ` · error: ${manager.error}` : ""}`;
+
+  const nativeEl = $("playreadyNativeHostStatus");
+  if (nativeEl) {
+    const host = status?.nativeHost;
+    nativeEl.textContent = host?.available
+      ? `Native Messaging host: connected · v${host.version || "unknown"} · Python ${host.python || "unknown"}`
+      : `Native Messaging host: unavailable · ${host?.error || "not checked"}`;
+  }
 }
 
 async function refreshPlayReadyStatus() {
-  try {
-    renderPlayReadyStatus(await playReadyMessage("playready:status"));
-  } catch (err) {
-    $("playreadyServiceStatus").textContent = `Could not read PlayReady status: ${err.message}`;
+  const [playReadyResult, nativeResult] = await Promise.allSettled([
+    playReadyMessage("playready:status"),
+    nativePing(),
+  ]);
+  if (playReadyResult.status === "fulfilled") {
+    const status = playReadyResult.value;
+    status.nativeHost = nativeResult.status === "fulfilled"
+      ? { available: true, version: nativeResult.value.version, python: nativeResult.value.python }
+      : { available: false, error: nativeResult.reason?.message || "helper unavailable" };
+    renderPlayReadyStatus(status);
+  } else {
+    $("playreadyServiceStatus").textContent = `Could not read PlayReady status: ${playReadyResult.reason?.message || "unknown error"}`;
     $("playreadySessionStatus").textContent = "Session manager: status unavailable.";
+    const nativeEl = $("playreadyNativeHostStatus");
+    if (nativeEl) nativeEl.textContent = nativeResult.status === "fulfilled"
+      ? `Native Messaging host: connected · v${nativeResult.value.version || "unknown"} · Python ${nativeResult.value.python || "unknown"}`
+      : `Native Messaging host: unavailable · ${nativeResult.reason?.message || "helper unavailable"}`;
   }
 }
 
