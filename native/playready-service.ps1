@@ -89,12 +89,6 @@ if ([IO.Path]::GetExtension($source) -ne ".prd") {
     throw "The device file must have a .prd extension."
 }
 
-$header = [IO.File]::ReadAllBytes($source)
-if ($header.Length -lt 4 -or $header[0] -ne 0x50 -or $header[1] -ne 0x52 -or
-    $header[2] -ne 0x44 -or $header[3] -ne 0x03) {
-    throw "The selected file does not have the pyplayready PRD v3 signature."
-}
-
 if (Test-Service) {
     # Stop only a process whose PID and start-time match our own record.
     Stop-ServiceProcess
@@ -150,6 +144,15 @@ if ($Action -eq "Install") {
     & $venvPython -m pip install pyplayready aiohttp
     if ($LASTEXITCODE -ne 0) { throw "Installing pyplayready and its HTTP-server dependency failed." }
 }
+
+# Let pyplayready parse and validate the complete device file. A PRD\x03
+# signature alone is not evidence that the container, certificates, or keys are valid.
+$validation = & $venvPython -c "import sys; from pyplayready.device import Device; d = Device.load(sys.argv[1]); print('pyplayready parsed device:', d.get_name(), 'security level:', d.security_level)" $source 2>&1
+if ($LASTEXITCODE -ne 0) {
+    $detail = ($validation | Out-String).Trim()
+    throw "pyplayready Device.load() rejected the selected PRD file. $detail"
+}
+Write-Host ($validation | Out-String)
 
 $deviceName = [IO.Path]::GetFileNameWithoutExtension($source)
 if ($deviceName -notmatch '^[A-Za-z0-9_.-]{1,100}$') {
