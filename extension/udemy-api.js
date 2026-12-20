@@ -247,13 +247,20 @@ function parseVariants(text, masterUrl) {
  * variant at or below maxHeight.
  */
 export async function resolveHlsSegments(masterUrl, maxHeight = Infinity) {
-  const masterText = await (await fetchWithTimeout(masterUrl, { timeoutMs: 25000 })).text();
+  const masterRes = await fetchWithTimeout(masterUrl, { timeoutMs: 25000 });
+  if (!masterRes.ok) throw new Error(`playlist returned HTTP ${masterRes.status}`);
+  const masterText = await masterRes.text();
   const variants = parseVariants(masterText, masterUrl);
   const best = variants.find((v) => v.height <= maxHeight) || variants[0];
-  if (!best) throw new Error("no variants in master playlist");
+  // A media playlist handed in directly (no variants, but it lists segments)
+  // is used as-is -- a sniffed URL can be the chunklist rather than the master.
+  const direct = !best && /#EXTINF/i.test(masterText);
+  if (!best && !direct) throw new Error("no variants in master playlist");
 
-  const mediaUrl = best.url;
-  const media = await (await fetchWithTimeout(mediaUrl, { timeoutMs: 25000 })).text();
+  const mediaUrl = direct ? masterUrl : best.url;
+  const media = direct
+    ? masterText
+    : await (await fetchWithTimeout(mediaUrl, { timeoutMs: 25000 })).text();
   const initMatch = /#EXT-X-MAP:[^\n]*URI="([^"]+)"/i.exec(media);
   const segments = media
     .split("\n")
@@ -262,8 +269,11 @@ export async function resolveHlsSegments(masterUrl, maxHeight = Infinity) {
     .map((u) => new URL(u, mediaUrl).href);
 
   return {
-    height: best.height,
-    codecs: best.codecs,
+    height: best ? best.height : 0,
+    codecs: best ? best.codecs : "",
+    // segment encryption (AES-128 / SAMPLE-AES); callers that cannot handle it
+    // can refuse up front instead of writing an unplayable file
+    encrypted: /#EXT-X-KEY:[^\n]*METHOD=(?!NONE)/i.test(media),
     kind: initMatch ? "fmp4" : "mpegts",
     initUrl: initMatch ? new URL(initMatch[1], mediaUrl).href : null,
     segments,

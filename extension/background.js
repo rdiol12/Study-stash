@@ -14,7 +14,10 @@ import {
   listLocalJobs, localJobStatus, pumpLocalJob, relocateFinishedJob,
 } from "./local-runner.js";
 import * as vv from "./keyframe.js";
-import { initSniffer, streamForTab, hasStream } from "./sniffer.js";
+import { initSniffer, streamForTab, hasStream, hlsForTab } from "./sniffer.js";
+import {
+  startPracticuJob, listPracticuJobs, cancelPracticuJob, removePracticuJob, clearPracticuJobs,
+} from "./practicu-runner.js";
 
 // user-opted one-press autonomy: capture manifest/license per tab (scoped; see
 // sniffer.js) so pressing Download needs no URL entry
@@ -182,6 +185,16 @@ async function jobStack() {
       }
     }
   } catch { /* none */ }
+  try {
+    for (const j of await listPracticuJobs()) {
+      items.push({
+        kind: j.kind === "mp4" ? "file" : "HLS", mode: "practicu", jobId: j.id, title: j.title || j.id,
+        course: "PracticU", status: j.status,
+        percent: j.status === "done" ? 100 : j.percent || 0,
+        error: j.error || null, created: j.createdAt || 0,
+      });
+    }
+  } catch { /* none */ }
   items.sort((a, b) => rank(a.status) - rank(b.status) || (b.created || 0) - (a.created || 0));
   return items;
 }
@@ -287,6 +300,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       .catch((err) => reply({ ok: false, error: err.message || String(err) }));
     return true;
   }
+  // PracticU lecture player (practicu.js): plain HLS, never the DRM engine.
+  if (msg && typeof msg.type === "string" && msg.type.startsWith("practicu:")) {
+    handlePracticu(msg, _sender).then((data) => reply({ ok: true, data }))
+      .catch((err) => reply({ ok: false, error: err.message || String(err) }));
+    return true;
+  }
   if (msg && msg.type === "queue-course") {
     // ONE button: the non-DRM lectures go through queueAuto, and the DRM ones
     // through the standalone in-extension CDM (grabUdemyCourse). Best-effort on
@@ -328,6 +347,12 @@ async function refreshBadge() {
     }
   } catch {
     /* bridge down */
+  }
+  try {
+    const pu = await listPracticuJobs();
+    active += pu.filter((j) => j.status === "running" || j.status === "queued").length;
+  } catch {
+    /* none */
   }
   try {
     await chrome.action.setBadgeText({ text: active ? String(active) : failed ? "!" : "" });
@@ -521,6 +546,60 @@ async function grabUdemyCourse(courseUrl, tabId) {
   }
   await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, worker));
   return { queued: jobs.length, skipped, first, lanes };
+}
+
+const PRACTICU_HOST = /(^|\.)practicu\.com$/i;
+
+/** PracticU ops from the on-page bar (and the popup's discard/clear). The
+ *  stream is the playlist the sniffer saw on the sender's tab; a direct
+ *  <video src> reported by the page is only a fallback. */
+async function handlePracticu(msg, sender) {
+  const tabId = msg.tabId != null ? msg.tabId : (sender && sender.tab && sender.tab.id);
+  switch (msg.type) {
+    case "practicu:status": {
+      if (tabId == null) return { has: false, job: null };
+      const hls = await hlsForTab(tabId);
+      const job = (await listPracticuJobs()).find((j) => j.tabId === tabId) || null;
+      return { has: !!hls, job };
+    }
+    case "practicu:grab": {
+      if (tabId == null) throw new Error("no tab to grab");
+      const hls = await hlsForTab(tabId);
+      let url = hls && hls.url;
+      let kind = "hls";
+      if (!url && typeof msg.streamUrl === "string" && /^https?:\/\//i.test(msg.streamUrl)) {
+        if (/\.m3u8(\?|$)/i.test(msg.streamUrl)) url = msg.streamUrl;
+        else if (/\.mp4(\?|$)/i.test(msg.streamUrl)) { url = msg.streamUrl; kind = "mp4"; }
+      }
+      if (!url) {
+        // DASH is out of scope here: say so instead of asking for another play
+        const other = await streamForTab(tabId);
+        if (other && other.type === "dash") {
+          throw new Error(other.drm
+            ? "This lecture appears to be DRM-protected, so it cannot be downloaded."
+            : "This lecture uses a DASH stream, which PracticU downloads do not support.");
+        }
+        throw new Error("No stream detected yet — press play for a moment, then press Download.");
+      }
+      // Referer the player itself sent, else the player page
+      let referer = "";
+      const sent = ((hls && hls.headers) || []).find((h) => /^referer:/i.test(h));
+      if (sent) referer = sent.slice(sent.indexOf(":") + 1).trim();
+      if (!referer) {
+        const page = msg.pageUrl || (sender && sender.url) || "";
+        try { if (PRACTICU_HOST.test(new URL(page).hostname)) referer = page; } catch { /* not a URL */ }
+      }
+      const title = msg.title || (sender && sender.tab && sender.tab.title) || "PracticU Lecture";
+      const res = await startPracticuJob({ url, kind, title, referer, tabId });
+      refreshBadge();
+      return res;
+    }
+    case "practicu:jobs":   return listPracticuJobs();
+    case "practicu:cancel": return cancelPracticuJob(msg.id);
+    case "practicu:remove": return removePracticuJob(msg.id);
+    case "practicu:clear":  return { removed: await clearPracticuJobs() };
+    default: throw new Error(`unknown practicu op: ${msg.type}`);
+  }
 }
 
 async function handleVv(msg, sender) {

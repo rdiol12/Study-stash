@@ -121,6 +121,24 @@ fast-forwarded (needs `git` on PATH); a ZIP install downloads the latest ZIP
 from GitHub and copies it over. Either way it refuses (and says why) if you
 edited files in the install folder, and your `.wvd` and helper files are kept.
 
+## PracticU lectures
+
+The extension also works on `practicu.com`. Open a lecture you have access to
+(the Wowza player page); a small bar appears at the top right of the player:
+
+```text
+press play for a moment → edit the file name if you like → Download
+```
+
+The lecture's HLS stream is remuxed to MP4 in the browser (never re-encoded) and
+saved to `<Save to>\PracticU\<name>.mp4`, or to `Downloads\PracticU\` when no
+folder is set. It shows up in the same job list as everything else. This path is
+plain HLS only: it does not use the DRM engine, and it refuses streams whose
+segments are encrypted.
+
+If the in-browser path cannot fetch a stream, `practicu_dl.py` does the same
+with ffmpeg: `python practicu_dl.py "<m3u8 url>" -o lecture.mp4`.
+
 ## Settings that matter
 
 - **Parallel downloads** — how many lectures download at once (1–12).

@@ -1,0 +1,9 @@
+{
+    "name":  "com.udemy_bridge.host",
+    "description":  "Udemy Downloader Bridge file mover",
+    "path":  "C:\\Users\\User\\Downloads\\Study-stash-master\\native\\ud_host.bat",
+    "type":  "stdio",
+    "allowed_origins":  [
+                            "chrome-extension://jddfcmlpiplpinhacpomnhpjbpecgmgp/"
+                        ]
+}

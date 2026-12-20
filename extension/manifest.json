@@ -13,7 +13,8 @@
     "offscreen",
     "notifications",
     "nativeMessaging",
-    "webRequest"
+    "webRequest",
+    "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
     "*://*/*",
@@ -34,6 +35,16 @@
         "content.js"
       ],
       "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://*.practicu.com/*"
+      ],
+      "js": [
+        "practicu.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": true
     }
   ],
   "action": {

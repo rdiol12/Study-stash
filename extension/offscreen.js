@@ -114,6 +114,10 @@ async function build(msg) {
   try {
     report({ jobId, index, stage: "resolving playlist", segDone: 0, segTotal: 0, bytes: 0 });
     const resolved = await resolveHlsSegments(masterUrl, maxHeight || Infinity);
+    if (msg.rejectEncrypted && resolved.encrypted) {
+      throw new Error("this stream's segments are encrypted — it cannot be saved by the plain HLS path");
+    }
+    if (!resolved.segments.length) throw new Error("the playlist lists no segments");
     report({
       jobId, index, stage: "fetching", segDone: 0,
       segTotal: resolved.segments.length, height: resolved.height, bytes: 0,
