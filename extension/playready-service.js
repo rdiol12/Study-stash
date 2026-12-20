@@ -1,4 +1,6 @@
-// PlayReady service adapter for the locally installed pyplayready service.
+// PlayReady service adapter. The Native Messaging host reads the per-user
+// secret and calls only the documented pyplayready open/close HTTP routes.
+import { nativePlayReadyOpen, nativePlayReadyClose } from "./native.js";
 //
 // Important:
 // - The documented pyplayready HTTP interface in extension/cdm/README.md only
@@ -89,7 +91,16 @@ export async function playReadyServiceStatus(fetcher = fetch, timeoutMs = DEFAUL
 export function createPlayReadyServiceAdapter(config = {}) {
   const fetcher = config.fetcher || fetch;
   const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const sessionClient = config.sessionClient || null;
+  const sessionClient = config.sessionClient || {
+    async createSession() {
+      const result = await nativePlayReadyOpen();
+      return { sessionId: result.sessionId, state: "ACTIVE" };
+    },
+    async closeSession(sessionId) {
+      const result = await nativePlayReadyClose(sessionId);
+      return { closed: result.closed === true };
+    },
+  };
 
   return {
     async checkHealth() {
