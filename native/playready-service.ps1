@@ -153,7 +153,7 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host ($validation | Out-String)
 
 $deviceName = [IO.Path]::GetFileNameWithoutExtension($source)
-$deviceName = [regex]::Replace($deviceName, '[^A-Za-z0-9_.-]+', '_').Trim(' ', '.', '_', '-')
+$deviceName = [regex]::Replace($deviceName, '[^A-Za-z0-9_.-]+', '_').Trim([char[]]@(' ', '.', '_', '-'))
 if ($deviceName.Length -gt 80) { $deviceName = $deviceName.Substring(0, 80) }
 if ([string]::IsNullOrWhiteSpace($deviceName)) { $deviceName = "device" }
 
