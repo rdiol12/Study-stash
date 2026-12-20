@@ -112,8 +112,30 @@ def main():
                 if not body:
                     raise ValueError("License server returned an empty response")
                 cdm.parse_license(session_id, body.decode("utf-8-sig"))
+                def key_field_hex(value, field_name):
+                    """Normalize pyplayready key fields across bytes and string APIs."""
+                    hex_value = getattr(value, "hex", None)
+                    if callable(hex_value):
+                        normalized = hex_value()
+                    elif isinstance(hex_value, str):
+                        normalized = hex_value
+                    elif isinstance(value, (bytes, bytearray, memoryview)):
+                        normalized = bytes(value).hex()
+                    elif isinstance(value, str):
+                        normalized = value
+                    else:
+                        raise TypeError(f"Unsupported PlayReady {field_name} type")
+
+                    normalized = normalized.replace("-", "").removeprefix("0x").lower()
+                    if len(normalized) != 32 or not re.fullmatch(r"[0-9a-f]{32}", normalized):
+                        raise ValueError(f"PlayReady {field_name} must be a 128-bit hexadecimal value")
+                    return normalized
+
                 keys = [
-                    {"kid": key.key_id.hex().lower(), "key": key.key.hex().lower()}
+                    {
+                        "kid": key_field_hex(key.key_id, "key ID"),
+                        "key": key_field_hex(key.key, "content key"),
+                    }
                     for key in cdm.get_keys(session_id)
                 ]
                 if not keys:
