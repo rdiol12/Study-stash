@@ -1,7 +1,7 @@
 import { api, getSettings, getPrefs, queueAuto, setCourseRoot, parseCourseUrl, getBearer, exportCookiesTxt } from "./common.js";
 import { findCourse, fetchCurriculum, buildPlan, freshLicenseToken } from "./udemy-api.js";
 import { installNameGuard } from "./name-guard.js";
-import { nativeExists, nativeUpdateCheck, nativeUpdateApply, nativePlayReadyStart } from "./native.js";
+import { nativeExists, nativeUpdateCheck, nativeUpdateApply, nativePlayReadyStart, nativePlayReadyTestLicense, nativePlayReadyStatus } from "./native.js";
 import { setConcurrency } from "./gate.js";
 
 // exactly one listener is allowed across ALL extension contexts, and download
@@ -691,7 +691,8 @@ async function handleVv(msg, sender) {
     case "vv:engine-install": return vv.Keyframe.engineInstall();
     case "vv:engine-update":  return vv.Keyframe.engineUpdate();
     case "vv:cdm-status":     return vv.Keyframe.cdmStatus();
-    case "vv:playready-status": return playReadyService.checkHealth();
+    case "vv:playready-status": return nativePlayReadyStatus();
+    case "vv:playready-test-license": return nativePlayReadyTestLicense(msg.pssh);
     case "vv:cdm-validate":   return vv.Keyframe.cdmValidate();
     case "vv:set-wvd":        return vv.Keyframe.setWvd(msg.b64, msg.name);
     case "vv:submit": {
