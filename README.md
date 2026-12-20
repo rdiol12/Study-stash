@@ -92,6 +92,8 @@ For implementation status and known PlayReady integration boundaries, see [APPLY
 
 ## Disclaimer, user responsibility, and notices
 
+**Research and educational purpose.** Study Stash is intended for research, development, testing, and educational purposes, including the study of browser media handling and local media-library workflows. This stated purpose does not grant permission to access, download, copy, decrypt, or redistribute content, and does not authorize bypassing DRM, access controls, or provider restrictions. Use it only with content and systems you are authorized to test.
+
 **Use Study Stash at your own risk.** The software is provided **“AS IS” and “AS AVAILABLE,”** without warranties or guarantees of any kind, to the maximum extent permitted by applicable law.
 
 By using, installing, modifying, or distributing Study Stash, you are responsible for:
