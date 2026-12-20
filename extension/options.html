@@ -57,6 +57,17 @@
       </p>
     </section>
 
+    <section id="prdSection">
+      <label for="prdFile">PRD1 device file</label>
+      <p class="hint">Import a PRD1 container for local file management. The extension checks its PRD1 header, metadata, section lengths, and file boundaries. The private-key section is not displayed or used by this settings page.</p>
+      <input id="prdFile" type="file" accept=".prd,application/octet-stream" />
+      <div class="actions">
+        <button id="btnPrdImport" class="primary" type="button">Import / Replace</button>
+        <button id="btnPrdClear" class="secondary" type="button">Clear</button>
+      </div>
+      <p id="prdStatus" class="hint" role="status" aria-live="polite">Checking PRD1 status…</p>
+    </section>
+
     <script type="module" src="options.js"></script>
   </body>
 </html>
