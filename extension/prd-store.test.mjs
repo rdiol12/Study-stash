@@ -11,6 +11,11 @@ globalThis.chrome = {
       async set(values) { for (const [key, value] of Object.entries(values)) storage.set(key, value); },
       async get(key) { return { [key]: storage.get(key) }; },
       async remove(key) { storage.delete(key); },
+      async getBytesInUse(key) {
+        const values = key == null ? [...storage.values()] : [storage.get(key)].filter(Boolean);
+        return new TextEncoder().encode(JSON.stringify(values)).byteLength;
+      },
+      QUOTA_BYTES: 10 * 1024 * 1024,
     },
   },
 };
@@ -78,4 +83,43 @@ test("imports, reports status, and clears the stored record", async () => {
   assert.equal((await getPrdStatus()).installed, true);
   assert.deepEqual(await clearPrd(), { installed: false });
   assert.equal((await getPrdStatus()).installed, false);
+});
+
+
+test("rejects malformed base64 before storage", async () => {
+  await assert.rejects(importPrdFile("%%%not-base64%%%"), /base64/);
+});
+
+test("sanitizes imported filename", async () => {
+  const bytes = makePrd();
+  const status = await importPrdFile(Buffer.from(bytes).toString("base64"), "../device\\\u0000.prd");
+  assert.equal(status.name.includes("/"), false);
+  assert.equal(status.name.includes("\\\\"), false);
+  assert.equal(status.name.includes("\\0"), false);
+});
+
+test("reports a corrupted stored record instead of claiming it is installed", async () => {
+  storage.set("keyframe.prd", {
+    version: 1, name: "bad.prd", size: 3, importedAt: Date.now(),
+    data: "%%%bad%%%", meta: {}, certificateChainBytes: 1, privateKeyBytes: 1,
+  });
+  const status = await getPrdStatus();
+  assert.equal(status.installed, false);
+  assert.equal(status.corrupted, true);
+});
+
+test("does not overwrite an existing record when quota preflight fails", async () => {
+  const previous = storage.get("keyframe.prd");
+  const originalQuota = chrome.storage.local.QUOTA_BYTES;
+  chrome.storage.local.QUOTA_BYTES = 1;
+  try {
+    const bytes = makePrd();
+    await assert.rejects(
+      importPrdFile(Buffer.from(bytes).toString("base64"), "replacement.prd"),
+      /storage space/
+    );
+    assert.equal(storage.get("keyframe.prd"), previous);
+  } finally {
+    chrome.storage.local.QUOTA_BYTES = originalQuota;
+  }
 });
