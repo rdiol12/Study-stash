@@ -1,5 +1,6 @@
 import { api, getSettings, setSettings } from "./common.js";
 import { nativeDrives, nativePing } from "./native.js";
+import { importPyPlayReadyPrd, getPyPlayReadyPrdStatus, clearPyPlayReadyPrd } from "./prd-device.js";
 
 const $ = (id) => document.getElementById(id);
 function bytesToBase64(buffer) {
@@ -40,9 +41,23 @@ function renderPrdStatus(status) {
 
 async function refreshPrdStatus() {
   try {
-    renderPrdStatus(await prdMessage("prd:status"));
+    const [customPrd1, pyPlayReady] = await Promise.all([
+      prdMessage("prd:status"),
+      getPyPlayReadyPrdStatus(),
+    ]);
+    if (pyPlayReady?.corrupted) {
+      $("prdStatus").textContent = pyPlayReady.error;
+    } else if (pyPlayReady?.installed) {
+      const date = pyPlayReady.importedAt ? new Date(pyPlayReady.importedAt).toLocaleString() : "unknown";
+      $("prdStatus").textContent = "Recognized pyplayready PRD v" + pyPlayReady.formatVersion +
+        " · " + pyPlayReady.name + " · " + (pyPlayReady.size / 1024).toFixed(1) +
+        " KiB · identified " + date +
+        ". File bytes and credentials were not stored. Full structural validation: not performed · provisioning: not implemented.";
+    } else {
+      renderPrdStatus(customPrd1);
+    }
   } catch (err) {
-    $("prdStatus").textContent = `Could not read PRD1 status: ${err.message}`;
+    $("prdStatus").textContent = "Could not read device-file status: " + err.message;
   }
 }
 
@@ -102,10 +117,20 @@ async function refreshPlayReadyStatus() {
 async function importPrdSelection() {
   const file = $("prdFile").files?.[0];
   if (!file) throw new Error("Choose a .prd file first.");
-  if (file.size > 2 * 1024 * 1024) throw new Error("PRD1 file exceeds the 2 MiB limit.");
-  const base64 = bytesToBase64(await file.arrayBuffer());
-  const status = await prdMessage("prd:import", { base64, name: file.name });
-  renderPrdStatus(status);
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  const isPyPlayReadyV3 = bytes.length >= 4 &&
+    bytes[0] === 0x50 && bytes[1] === 0x52 && bytes[2] === 0x44 && bytes[3] === 0x03;
+
+  if (isPyPlayReadyV3) {
+    await importPyPlayReadyPrd(buffer, file.name);
+    $("prdFile").value = "";
+    return;
+  }
+
+  if (file.size > 2 * 1024 * 1024) throw new Error("Custom PRD1 file exceeds the 2 MiB limit.");
+  const base64 = bytesToBase64(buffer);
+  await prdMessage("prd:import", { base64, name: file.name });
   $("prdFile").value = "";
 }
 
@@ -200,9 +225,12 @@ async function testHelper() {
     const button = $("btnPrdClear");
     button.disabled = true;
     try {
-      await prdMessage("prd:clear");
+      await Promise.all([
+        prdMessage("prd:clear"),
+        clearPyPlayReadyPrd(),
+      ]);
       renderPrdStatus({ installed: false });
-      setBanner("Stored PRD1 file cleared.", "info");
+      setBanner("Stored PRD1 data and pyplayready file-identification metadata cleared.", "info");
     } catch (err) {
       setBanner(err.message || String(err));
     } finally {
