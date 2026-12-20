@@ -355,6 +355,11 @@ def op_playready_start(msg):
     root = os.environ.get("LOCALAPPDATA")
     if not root:
         raise RuntimeError("LOCALAPPDATA is unavailable")
+    app_root = os.path.join(root, "StudyStash", "PlayReady")
+    if not os.path.isfile(os.path.join(app_root, "client.json")):
+        return {"started": False, "configured": False, "message": "PlayReady has not been installed"}
+    if not os.path.isfile(os.path.join(app_root, ".venv", "Scripts", "python.exe")):
+        return {"started": False, "configured": True, "message": "PlayReady environment needs repair"}
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "playready-service.ps1")
     powershell = shutil.which("powershell.exe") or shutil.which("powershell")
     if not os.path.isfile(script) or not powershell:
