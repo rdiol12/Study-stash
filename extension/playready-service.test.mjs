@@ -38,3 +38,26 @@ test("does not treat an unrelated HTTP response as a healthy service", async () 
   }));
   assert.equal(result.available, false);
 });
+
+
+test("reports malformed JSON as an unhealthy service response", async () => {
+  const result = await playReadyServiceStatus(async () => ({
+    ok: true,
+    status: 200,
+    async text() { return "{not-json"; },
+  }));
+  assert.equal(result.available, false);
+  assert.match(result.error, /malformed JSON/);
+});
+
+test("aborts a stalled health request at the configured timeout", async () => {
+  const result = await playReadyServiceStatus((url, options) => new Promise((resolve, reject) => {
+    options.signal.addEventListener("abort", () => {
+      const error = new Error("aborted");
+      error.name = "AbortError";
+      reject(error);
+    }, { once: true });
+  }), 5);
+  assert.equal(result.available, false);
+  assert.match(result.error, /timed out after 5ms/);
+});
