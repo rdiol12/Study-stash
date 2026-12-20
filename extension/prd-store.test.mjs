@@ -94,8 +94,8 @@ test("sanitizes imported filename", async () => {
   const bytes = makePrd();
   const status = await importPrdFile(Buffer.from(bytes).toString("base64"), "../device\\\u0000.prd");
   assert.equal(status.name.includes("/"), false);
-  assert.equal(status.name.includes("\\\\"), false);
-  assert.equal(status.name.includes("\\0"), false);
+  assert.equal(status.name.includes("\\"), false);
+  assert.equal(status.name.includes("\0"), false);
 });
 
 test("reports a corrupted stored record instead of claiming it is installed", async () => {
