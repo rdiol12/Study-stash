@@ -71,6 +71,10 @@
     </section>
 
     <section id="playreadySection">
+      <label for="playReadyLicenseUrl">Provider-authorized PlayReady license URL</label>
+      <input id="playReadyLicenseUrl" type="url" placeholder="https://provider.example/license" />
+      <p class="hint">Optional. Used only by the built-in player after you click PlayReady. The endpoint must be the provider-approved EME license URL and accept a binary EME license-message POST without browser cookies. HTTPS is required. Provider-specific token/signature flows are not implemented here.</p>
+      <button id="btnSavePlayReadyUrl" class="secondary" type="button">Save license URL</button>
       <label>PlayReady runtime</label>
       <p class="hint">Service reachability, imported PRD1 validation, and CDM provisioning are separate states.</p>
       <p id="playreadyServiceStatus" class="hint" role="status" aria-live="polite">Checking local service…</p>

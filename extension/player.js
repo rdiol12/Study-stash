@@ -12,6 +12,7 @@
 // saved Udemy manifests matched onto the files actually there.
 
 import { nativeScan } from "./native.js";
+import { PlayReadyEmeManager } from "./playready-eme-manager.js";
 import {
   libraryRoots, resolveLibrary, scanViaFileUrls, progressKey, normPath,
 } from "./library.js";
@@ -23,6 +24,8 @@ const DONE_AT = 0.95; // Udemy ticks a lecture near the end, not only at 100%
 
 const $ = (id) => document.getElementById(id);
 const video = $("video");
+const playReadyEmeManager = new PlayReadyEmeManager();
+let playReadyControllerJob = null;
 
 const state = {
   stored: {},  // saved manifests, as chrome.storage holds them
@@ -30,6 +33,7 @@ const state = {
   progress: {},
   settings: { speed: 1, volume: 1 },
   nativeTarget: "",
+  playReadyLicenseUrl: "",
   courseId: null,
   playing: null, // progress key of the current item
   saveTimer: null,
@@ -38,12 +42,13 @@ const state = {
 // ---------------------------------------------------------------- storage
 
 async function load() {
-  const stored = await chrome.storage.local.get([COURSES_KEY, PROGRESS_KEY, SETTINGS_KEY, "nativeTarget"]);
+  const stored = await chrome.storage.local.get([COURSES_KEY, PROGRESS_KEY, SETTINGS_KEY, "nativeTarget", "playReadyLicenseUrl"]);
   state.stored = stored[COURSES_KEY] || {};
   state.courses = state.stored;
   state.progress = migrateProgress(stored[PROGRESS_KEY] || {});
   state.settings = { speed: 1, volume: 1, ...(stored[SETTINGS_KEY] || {}) };
   state.nativeTarget = stored.nativeTarget || "";
+  state.playReadyLicenseUrl = stored.playReadyLicenseUrl || "";
 }
 
 /** Progress used to be keyed by exact relative path, which broke when files
@@ -578,12 +583,20 @@ function findItem(key) {
   return null;
 }
 
-function play(key, { resume = false } = {}) {
+async function play(key, { resume = false } = {}) {
   const course = state.courses[state.courseId];
   if (!course.root) return;
   const item = findItem(key);
   if (!item || !isMedia(item) || item.missing) return;
 
+  const nextEmeJob = `player:${course.id}:${key}`;
+  if (playReadyControllerJob && playReadyControllerJob !== nextEmeJob) {
+    const previousEmeJob = playReadyControllerJob;
+    playReadyControllerJob = null;
+    $("playReadyEme").textContent = "PlayReady";
+    try { await playReadyEmeManager.release(previousEmeJob); }
+    catch (error) { showVideoMsg(`PlayReady session cleanup failed: ${error.message || error}`); return; }
+  }
   markTime(); // the lecture being left: save its position before the src swap
   revealPlaying = !!state.playing && state.playing !== key;
   state.playing = key;
@@ -831,6 +844,12 @@ video.addEventListener("pause", markTime);
 // ------------------------------------------------- unplayable / missing files
 
 function stopVideo() {
+  if (playReadyControllerJob) {
+    const job = playReadyControllerJob;
+    playReadyControllerJob = null;
+    $("playReadyEme").textContent = "PlayReady";
+    playReadyEmeManager.release(job).catch((error) => showVideoMsg(`PlayReady cleanup failed: ${error.message || error}`));
+  }
   video.pause();
   video.removeAttribute("src");
   video.load();
@@ -843,6 +862,56 @@ function showVideoMsg(text) {
 function hideVideoMsg() {
   $("videoMsg").classList.add("hiddenEl");
 }
+
+async function enablePlayReadyForCurrentVideo() {
+  if (!state.playing) throw new Error("Choose a lecture first.");
+  if (!state.playReadyLicenseUrl) throw new Error("Configure the provider-authorized PlayReady license URL in extension Settings first.");
+  const course = state.courses[state.courseId];
+  if (!course) throw new Error("The current course is unavailable.");
+  const jobId = `player:${course.id}:${state.playing}`;
+  if (playReadyControllerJob === jobId) return;
+  if (playReadyControllerJob) {
+    const previous = playReadyControllerJob;
+    playReadyControllerJob = null;
+    await playReadyEmeManager.release(previous);
+  }
+  const source = video.currentSrc || video.src;
+  if (!source) throw new Error("The current lecture has no media source.");
+  const resumeAt = video.currentTime || 0;
+  const resumePlayback = !video.paused;
+  video.pause();
+  await playReadyEmeManager.acquire(jobId, video, { licenseUrl: state.playReadyLicenseUrl });
+  playReadyControllerJob = jobId;
+  $("playReadyEme").textContent = "PlayReady active";
+  // Re-open the source after MediaKeys are attached so the CDM receives any
+  // encrypted/init-data events from the beginning of the CENC resource.
+  try {
+    await new Promise((resolve, reject) => {
+      const onReady = () => { cleanup(); resolve(); };
+      const onError = () => { cleanup(); reject(new Error("The browser could not reload this media with PlayReady enabled.")); };
+      const cleanup = () => { video.removeEventListener("loadedmetadata", onReady); video.removeEventListener("error", onError); };
+      video.addEventListener("loadedmetadata", onReady, { once: true });
+      video.addEventListener("error", onError, { once: true });
+      video.src = source;
+      video.load();
+    });
+    if (resumeAt > 0 && Number.isFinite(video.duration)) video.currentTime = Math.min(resumeAt, Math.max(0, video.duration - 0.25));
+    if (resumePlayback) await video.play();
+  } catch (error) {
+    playReadyControllerJob = null;
+    $("playReadyEme").textContent = "PlayReady";
+    await playReadyEmeManager.release(jobId).catch(() => {});
+    throw error;
+  }
+}
+
+$("playReadyEme").addEventListener("click", async () => {
+  const button = $("playReadyEme");
+  button.disabled = true;
+  try { await enablePlayReadyForCurrentVideo(); }
+  catch (error) { showVideoMsg(`PlayReady unavailable: ${error.message || error}`); }
+  finally { button.disabled = false; }
+});
 
 // A black, silent player says nothing; spell out whether the file is gone or
 // just in a codec Chromium lacks (HEVC, AC3/DTS audio, ...).
@@ -869,7 +938,10 @@ video.addEventListener("error", async () => {
 setInterval(() => {
   if (!video.paused) markTime();
 }, 5000);
-window.addEventListener("beforeunload", markTime);
+window.addEventListener("beforeunload", () => {
+  markTime();
+  playReadyEmeManager.shutdown().catch((error) => console.warn("PlayReady shutdown failed", error));
+});
 
 $("speed").addEventListener("change", () => {
   state.settings.speed = Number($("speed").value) || 1;
@@ -1021,6 +1093,12 @@ $("prev").addEventListener("click", () => neighbour(-1));
 $("next").addEventListener("click", () => neighbour(1));
 $("back").addEventListener("click", () => {
   markTime();
+  if (playReadyControllerJob) {
+    const job = playReadyControllerJob;
+    playReadyControllerJob = null;
+    $("playReadyEme").textContent = "PlayReady";
+    playReadyEmeManager.release(job).catch((error) => console.warn("PlayReady cleanup failed", error));
+  }
   state.courseId = null;
   state.playing = null;
   hideVideoMsg();
