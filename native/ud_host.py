@@ -22,6 +22,7 @@ import base64
 import json
 import os
 import shutil
+import subprocess
 import struct
 import sys
 import re
@@ -298,6 +299,60 @@ def op_playready_open(msg):
     return {"sessionId": session_id, "device": data.get("device") or {}}
 
 
+
+def op_playready_license(msg):
+    """Run one authorized PlayReady license transaction in the isolated venv."""
+    root = os.environ.get("LOCALAPPDATA")
+    if not root:
+        raise RuntimeError("LOCALAPPDATA is unavailable")
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "playready_license.py")
+    python = os.path.join(root, "StudyStash", "PlayReady", ".venv", "Scripts", "python.exe")
+    if not os.path.isfile(script) or not os.path.isfile(python):
+        raise RuntimeError("PlayReady helper is not installed; run the PlayReady setup script")
+    pssh = msg.get("pssh")
+    license_url = msg.get("licenseUrl")
+    headers = msg.get("headers") or {}
+    if not isinstance(pssh, str) or len(pssh) > 256 * 1024:
+        raise ValueError("invalid PlayReady PSSH")
+    if not isinstance(license_url, str) or len(license_url) > 4096:
+        raise ValueError("invalid PlayReady license URL")
+    if not isinstance(headers, dict) or len(headers) > 40:
+        raise ValueError("invalid PlayReady license headers")
+    payload = json.dumps({"pssh": pssh, "licenseUrl": license_url, "headers": headers})
+    try:
+        result = subprocess.run(
+            [python, script], input=payload, text=True, capture_output=True,
+            timeout=50, cwd=os.path.dirname(script),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("PlayReady license transaction timed out")
+    if result.returncode != 0:
+        raise RuntimeError("PlayReady helper process failed")
+    try:
+        response = json.loads(result.stdout)
+    except Exception:
+        raise RuntimeError("PlayReady helper returned an invalid response")
+    if not isinstance(response, dict) or response.get("ok") is not True:
+        detail = response.get("error", "license request failed") if isinstance(response, dict) else "license request failed"
+        raise RuntimeError("PlayReady: " + str(detail)[:500])
+    keys = response.get("keys")
+    if not isinstance(keys, list) or not keys or len(keys) > 64:
+        raise RuntimeError("PlayReady returned an invalid key list")
+    clean = []
+    for item in keys:
+        if not isinstance(item, dict):
+            raise RuntimeError("PlayReady returned an invalid key record")
+        kid, key = item.get("kid"), item.get("key")
+        if not isinstance(kid, str) or not re.fullmatch(r"[0-9a-f]{32}", kid):
+            raise RuntimeError("PlayReady returned an invalid key ID")
+        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
+            raise RuntimeError("PlayReady returned an invalid content key")
+        clean.append({"kid": kid, "key": key})
+    return {"keys": clean}
+
+
+
 def op_playready_close(msg):
     device, secret = _playready_config()
     session_id = msg.get("sessionId")
@@ -314,6 +369,7 @@ HANDLERS = {
     "playready-status": op_playready_status,
     "playready-open": op_playready_open,
     "playready-close": op_playready_close,
+    "playready-license": op_playready_license,
     "list": op_list,
     "scan": op_scan,
     "drives": lambda msg: op_drives(),
