@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="470" viewBox="0 0 1200 470" role="img" aria-labelledby="t d">
+<title id="t">Study Stash architecture overview</title><desc id="d">Browser extension communicates with background jobs, offscreen media processing and a local native helper.</desc>
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#eef6ff"/><stop offset="1" stop-color="#e8f7f4"/></linearGradient><marker id="a" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto"><path d="M0 0L9 3L0 6" fill="#5075a7"/></marker></defs>
+<rect width="1200" height="470" rx="24" fill="#f7f9fc"/>
+<g font-family="Inter,Segoe UI,Arial,sans-serif" text-anchor="middle">
+<rect x="45" y="155" width="220" height="150" rx="18" fill="url(#g)" stroke="#82a7c8" stroke-width="2"/><text x="155" y="205" font-size="23" font-weight="700" fill="#17324d">Chrome extension</text><text x="155" y="241" font-size="17" fill="#48627d">Popup · capture · UI</text><text x="155" y="270" font-size="15" fill="#48627d">Manifest V3</text>
+<rect x="350" y="155" width="220" height="150" rx="18" fill="#eef1ff" stroke="#8794d6" stroke-width="2"/><text x="460" y="205" font-size="23" font-weight="700" fill="#242f65">Background</text><text x="460" y="241" font-size="17" fill="#4b568c">Jobs · queue · routing</text><text x="460" y="270" font-size="15" fill="#4b568c">Stream metadata</text>
+<rect x="655" y="55" width="220" height="140" rx="18" fill="#eaf8f5" stroke="#69b9a9" stroke-width="2"/><text x="765" y="105" font-size="23" font-weight="700" fill="#145447">Offscreen worker</text><text x="765" y="140" font-size="17" fill="#34796d">Manifest &amp; segments</text><text x="765" y="166" font-size="15" fill="#34796d">Clear media workflows</text>
+<rect x="655" y="270" width="220" height="140" rx="18" fill="#fff4e8" stroke="#d6a66c" stroke-width="2"/><text x="765" y="320" font-size="23" font-weight="700" fill="#70451c">Native helper</text><text x="765" y="355" font-size="17" fill="#946334">Local file operations</text><text x="765" y="381" font-size="15" fill="#946334">PlayReady diagnostics</text>
+<rect x="960" y="155" width="195" height="150" rx="18" fill="#f0f4f8" stroke="#9aabba" stroke-width="2"/><text x="1057" y="205" font-size="23" font-weight="700" fill="#24394d">Local library</text><text x="1057" y="241" font-size="17" fill="#52697d">Saved files</text><text x="1057" y="270" font-size="15" fill="#52697d">Course organization</text>
+</g>
+<g fill="none" stroke="#5075a7" stroke-width="4" marker-end="url(#a)" stroke-linecap="round"><path d="M265 230H340"/><path d="M570 200L645 130"/><path d="M570 260L645 340"/><path d="M875 340L950 260"/><path d="M875 130L950 200"/></g>
+<text x="600" y="445" text-anchor="middle" fill="#667b90" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="15">Conceptual overview — exact processing depends on stream type and browser capabilities.</text>
+</svg>
