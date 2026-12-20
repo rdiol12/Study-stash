@@ -28,11 +28,12 @@ function Test-Service {
 
 function Stop-ServiceProcess {
     if (Test-Path -LiteralPath $pidPath) {
-        $savedPid = 0
-        [void][int]::TryParse((Get-Content -LiteralPath $pidPath -Raw).Trim(), [ref]$savedPid)
+        $record = Get-Content -LiteralPath $pidPath -Raw | ConvertFrom-Json
+        $savedPid = [int]$record.pid
+        $expectedStart = [long]$record.startTimeUtcTicks
         if ($savedPid -gt 0) {
             $process = Get-Process -Id $savedPid -ErrorAction SilentlyContinue
-            if ($process) {
+            if ($process -and $process.StartTime.ToUniversalTime().Ticks -eq $expectedStart) {
                 Stop-Process -Id $savedPid -Force
                 Start-Sleep -Milliseconds 300
             }
@@ -86,8 +87,12 @@ if (-not (Test-Path -LiteralPath (Join-Path $venvDir "Scripts\python.exe"))) {
     }
 
     if ($python.Name -eq "py.exe") {
+        & $python.Source -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)"
+        if ($LASTEXITCODE -ne 0) { throw "Python 3.8 or newer is required." }
         & $python.Source -3 -m venv $venvDir
     } else {
+        & $python.Source -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 8) else 1)"
+        if ($LASTEXITCODE -ne 0) { throw "Python 3.8 or newer is required." }
         & $python.Source -m venv $venvDir
     }
     if ($LASTEXITCODE -ne 0) { throw "Could not create the pyplayready virtual environment." }
@@ -135,7 +140,7 @@ if (-not (Test-Path -LiteralPath $cli)) {
     throw "pyplayready CLI was not installed at the expected path: $cli"
 }
 
-$arguments = @("serve", $configPath, "-h", "127.0.0.1", "-p", "$Port")
+$arguments = 'serve "' + $configPath + '" -h 127.0.0.1 -p ' + $Port
 $startParams = @{
     FilePath = $cli
     ArgumentList = $arguments
@@ -146,7 +151,11 @@ $startParams = @{
     PassThru = $true
 }
 $process = Start-Process @startParams
-Set-Content -LiteralPath $pidPath -Value $process.Id -NoNewline
+$pidRecord = [ordered]@{
+    pid = $process.Id
+    startTimeUtcTicks = $process.StartTime.ToUniversalTime().Ticks
+}
+[IO.File]::WriteAllText($pidPath, ($pidRecord | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
 
 $ready = $false
 for ($attempt = 0; $attempt -lt 20; $attempt++) {
