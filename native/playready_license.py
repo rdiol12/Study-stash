@@ -132,16 +132,12 @@ def main():
                 if not body:
                     raise ValueError("License server returned an empty response")
                 cdm.parse_license(session_id, body.decode("utf-8-sig"))
-                keys = [
-                    {
-                        "kid": key_field_hex(key.key_id, "key ID"),
-                        "key": key_field_hex(key.key, "content key"),
-                    }
-                    for key in cdm.get_keys(session_id)
-                ]
-                if not keys:
-                    raise ValueError("License response contained no content keys")
-                print(json.dumps({"ok": True, "keys": keys}))
+                # Confirm that the CDM accepted the license without exporting
+                # content keys to the native host, extension, or downloader.
+                key_count = len(cdm.get_keys(session_id))
+                if key_count < 1:
+                    raise ValueError("License response contained no usable key records")
+                print(json.dumps({"ok": True, "keyCount": key_count}))
             finally:
                 response.close()
                 http.close()
