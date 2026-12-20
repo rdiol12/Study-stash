@@ -133,7 +133,7 @@ async function importPrdFile(base64, name = "device.prd") {
   const quota = Number(storage.QUOTA_BYTES) || DEFAULT_STORAGE_QUOTA;
   if (typeof storage.getBytesInUse === "function") {
     const [used, oldRecordBytes] = await Promise.all([
-      storage.getBytesInUse(null),
+      storage.getBytesInUse(),
       storage.getBytesInUse(PRD_KEY),
     ]);
     const estimated = new TextEncoder().encode(JSON.stringify({ [PRD_KEY]: record })).byteLength;
