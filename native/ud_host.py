@@ -285,10 +285,15 @@ def op_playready_install(msg):
     root = os.environ.get("LOCALAPPDATA")
     if not root:
         raise RuntimeError("LOCALAPPDATA is unavailable")
-    name = msg.get("name")
+    original_name = msg.get("name")
     encoded = msg.get("prdBase64")
-    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}\.prd", name, re.IGNORECASE):
-        raise ValueError("Choose a valid .prd filename")
+    if not isinstance(original_name, str) or not original_name.strip() or len(original_name) > 255:
+        raise ValueError("A source filename is required")
+    # Filename and extension are informational only. Device.load() in the
+    # upstream pyplayready package validates the actual file contents.
+    stem = os.path.splitext(os.path.basename(original_name.replace("\\\\", "/")))[0]
+    stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", stem).strip("._-")[:80] or "device"
+    name = stem + ".prd"
     if not isinstance(encoded, str) or len(encoded) > 700 * 1024:
         raise ValueError("PRD payload is missing or exceeds the 512 KiB setup limit")
     try:
