@@ -578,21 +578,11 @@ def op_playready_license(msg):
     if not isinstance(response, dict) or response.get("ok") is not True:
         detail = response.get("error", "license request failed") if isinstance(response, dict) else "license request failed"
         raise RuntimeError("PlayReady: " + str(detail)[:500])
-    keys = response.get("keys")
-    if not isinstance(keys, list) or not keys or len(keys) > 64:
-        raise RuntimeError("PlayReady returned an invalid key list")
-    clean = []
-    for item in keys:
-        if not isinstance(item, dict):
-            raise RuntimeError("PlayReady returned an invalid key record")
-        kid, key = item.get("kid"), item.get("key")
-        if not isinstance(kid, str) or not re.fullmatch(r"[0-9a-f]{32}", kid):
-            raise RuntimeError("PlayReady returned an invalid key ID")
-        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
-            raise RuntimeError("PlayReady returned an invalid content key")
-        clean.append({"kid": kid, "key": key})
-    return {"keys": clean}
-
+    key_count = response.get("keyCount")
+    if not isinstance(key_count, int) or isinstance(key_count, bool) or not 1 <= key_count <= 64:
+        raise RuntimeError("PlayReady license response did not confirm a valid key-record count")
+    # Never relay content keys beyond the isolated pyplayready process.
+    return {"accepted": True, "keyCount": key_count}
 
 
 def op_playready_test_license(msg):
@@ -615,8 +605,8 @@ def op_playready_test_license(msg):
         "licenseUrl": "https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(persist:false,sl:2000)",
         "headers": {},
     })
-    # Keys are discarded in this process and never sent back to extension UI.
-    return {"accepted": True, "keyCount": len(result.get("keys", [])),
+    return {"accepted": result.get("accepted") is True,
+            "keyCount": result.get("keyCount", 0),
             "licenseHost": "test.playready.microsoft.com"}
 
 
