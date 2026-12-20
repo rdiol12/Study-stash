@@ -59,7 +59,8 @@
 
     <section id="prdSection">
       <label for="prdFile">PRD1 device file</label>
-      <p class="hint">Import a PRD1 container for local file management. The extension checks its PRD1 header, metadata, section lengths, and file boundaries. The private-key section is not displayed or used by this settings page.</p>
+      <p class="hint">Import a PRD1 container for local file management. The extension checks its PRD1 header, metadata, section lengths, and file boundaries. It does not use the private-key section.</p>
+      <p class="hint"><strong>Storage warning:</strong> the complete original file, including its private-key section, is saved in Chrome extension local storage. This storage is not encrypted by this feature. Only import a file if you accept that risk; clear it when no longer needed.</p>
       <input id="prdFile" type="file" accept=".prd,application/octet-stream" />
       <div class="actions">
         <button id="btnPrdImport" class="primary" type="button">Import / Replace</button>
