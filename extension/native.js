@@ -119,6 +119,8 @@ export function nativeWriteFile(path, getNextChunk, id = `w${Date.now()}-${Math.
 export const nativePlayReadyStatus = () => call({ op: "playready-status" }, 6000);
 export const nativePlayReadyOpen = () => call({ op: "playready-open" }, 15000);
 export const nativePlayReadyClose = (sessionId) => call({ op: "playready-close", sessionId }, 15000);
+export const nativePlayReadyTestLicense = (pssh) => call({ op: "playready-test-license", pssh }, 60000);
+export const nativePlayReadyStatus = () => call({ op: "playready-status" }, 15000);
 export const nativePlayReadyLicense = ({ pssh, licenseUrl, headers = {} }) =>
   call({ op: "playready-license", pssh, licenseUrl, headers }, 60000);
 export const nativePlayReadyInstall = ({ name, prdBase64, licenseHosts = [] }) =>

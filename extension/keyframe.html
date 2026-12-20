@@ -57,10 +57,12 @@
 
     <section>
       <h2>Microsoft PlayReady test file</h2>
-      <p class="hint">Choose the official test MP4 you downloaded. This checks the file container and PlayReady PSSH metadata locally; it does not request a license or remove encryption.</p>
+      <p class="hint">Select the official Microsoft test MP4, then run a license check against Microsoft’s fixed test endpoint. This verifies the PRD and pyplayready license exchange; content keys are not shown or saved.</p>
       <label for="playReadyTestFile">Test MP4</label>
       <input id="playReadyTestFile" type="file" accept="video/mp4,.mp4" />
+      <div class="actions"><button id="btnPlayReadyTest" class="secondary" disabled>Test Microsoft license</button></div>
       <p id="playReadyTestStatus" class="muted">No test file selected.</p>
+      <p class="hint">Auto-load folder: <code>%LOCALAPPDATA%\\StudyStash\\PlayReady\\devices</code>. Copy a valid <code>.prd</code> file there; the next status refresh selects the newest valid device.</p>
       <video id="playReadyTestVideo" controls playsinline style="display:none;width:100%;max-height:360px;background:#111"></video>
     </section>
 
