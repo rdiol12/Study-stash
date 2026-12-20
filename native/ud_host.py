@@ -280,13 +280,104 @@ def _playready_request(path, secret=None):
         raise RuntimeError("pyplayready HTTP " + str(exc.code) + ": " + detail)
 
 
-def op_playready_status(msg):
+def op_playready_install(msg):
+    """Install the user-selected PRD locally, bootstrap pyplayready, and start its service."""
+    root = os.environ.get("LOCALAPPDATA")
+    if not root:
+        raise RuntimeError("LOCALAPPDATA is unavailable")
+    name = msg.get("name")
+    encoded = msg.get("prdBase64")
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}\\.prd", name, re.IGNORECASE):
+        raise ValueError("Choose a valid .prd filename")
+    if not isinstance(encoded, str) or len(encoded) > 700 * 1024:
+        raise ValueError("PRD payload is missing or exceeds the 512 KiB setup limit")
     try:
-        device, _ = _playready_config()
+        device_bytes = base64.b64decode(encoded, validate=True)
+    except Exception:
+        raise ValueError("PRD payload is not valid base64")
+    if len(device_bytes) < 4 or len(device_bytes) > 512 * 1024 or device_bytes[:4] != b"PRD\\x03":
+        raise ValueError("Selected file is not a supported pyplayready PRD v3 device file")
+
+    app_root = os.path.join(root, "StudyStash", "PlayReady")
+    devices = os.path.join(app_root, "devices")
+    os.makedirs(devices, exist_ok=True)
+    device_path = os.path.join(devices, name)
+    temp_path = device_path + ".tmp"
+    with open(temp_path, "wb") as stream:
+        stream.write(device_bytes)
+    os.replace(temp_path, device_path)
+
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "playready-service.ps1")
+    if not os.path.isfile(script):
+        raise RuntimeError("PlayReady setup script is missing from the installed extension folder")
+    powershell = shutil.which("powershell.exe") or shutil.which("powershell")
+    if not powershell:
+        raise RuntimeError("Windows PowerShell was not found")
+    command = [
+        powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+        "-File", script, "-Action", "Install", "-DevicePath", device_path,
+    ]
+    try:
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=900,
+            cwd=os.path.dirname(script),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("PlayReady installation timed out after 15 minutes")
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "PowerShell setup failed").strip()
+        raise RuntimeError("PlayReady setup failed: " + detail[-1800:])
+    return {
+        "installed": True,
+        "started": True,
+        "device": name,
+        "deviceBytes": len(device_bytes),
+        "message": "pyplayready environment installed and local service started",
+    }
+
+
+def op_playready_status(msg):
+    root = os.environ.get("LOCALAPPDATA") or ""
+    app_root = os.path.join(root, "StudyStash", "PlayReady")
+    python = os.path.join(app_root, ".venv", "Scripts", "python.exe")
+    device_present = False
+    device_name = None
+    try:
+        config_path = os.path.join(app_root, "client.json")
+        with open(config_path, "r", encoding="utf-8") as stream:
+            config = json.load(stream)
+        device_name = config.get("device")
+        device_path = config.get("device_path")
+        device_present = bool(device_path and os.path.isfile(device_path))
+    except Exception:
+        pass
+    package_installed = False
+    if os.path.isfile(python):
+        try:
+            check = subprocess.run(
+                [python, "-c", "import pyplayready"],
+                capture_output=True, timeout=10,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            package_installed = check.returncode == 0
+        except Exception:
+            pass
+    try:
         health = _playready_request("/")
-        return {"available": health.get("message") == "OK", "configured": True, "device": device}
+        available = health.get("message") == "OK"
+        return {
+            "available": available, "configured": device_present,
+            "device": device_name, "pythonInstalled": os.path.isfile(python),
+            "packageInstalled": package_installed, "deviceInstalled": device_present,
+        }
     except Exception as exc:
-        return {"available": False, "configured": False, "error": str(exc)}
+        return {
+            "available": False, "configured": device_present,
+            "device": device_name, "pythonInstalled": os.path.isfile(python),
+            "packageInstalled": package_installed, "deviceInstalled": device_present,
+            "error": str(exc),
+        }
 
 
 def op_playready_open(msg):
@@ -367,6 +458,7 @@ def op_playready_close(msg):
 HANDLERS = {
     "ping": lambda msg: {"version": VERSION, "python": sys.version.split()[0]},
     "playready-status": op_playready_status,
+    "playready-install": op_playready_install,
     "playready-open": op_playready_open,
     "playready-close": op_playready_close,
     "playready-license": op_playready_license,
