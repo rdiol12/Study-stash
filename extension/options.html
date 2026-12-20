@@ -68,6 +68,8 @@
         <button id="btnPrdClear" class="secondary" type="button">Clear</button>
       </div>
       <p id="prdStatus" class="hint" role="status" aria-live="polite">Checking PRD1 status…</p>
+      <button id="btnPlayReadyInstall" class="primary" type="button">Install / Start pyplayready</button>
+      <p class="hint">Select your pyplayready PRD v3 file above, then install. The file is sent directly to the local Native Messaging host and stored under your Windows user profile; only identification metadata remains in extension storage.</p>
     </section>
 
     <section id="playreadySection">
@@ -79,9 +81,10 @@
       <p class="hint">Service reachability, imported PRD1 validation, and CDM provisioning are separate states.</p>
       <p id="playreadyServiceStatus" class="hint" role="status" aria-live="polite">Checking local service…</p>
       <p id="playreadySessionStatus" class="hint">Checking session manager…</p>
+      <p id="playreadyInstallStatus" class="hint" role="status" aria-live="polite">Checking Python / pyplayready installation…</p>
       <p id="playreadyNativeHostStatus" class="hint" role="status" aria-live="polite">Checking Native Messaging host…</p>
       <button id="btnPlayReadyRefresh" class="secondary" type="button">Refresh PlayReady status</button>
-      <p class="hint">The Native Messaging host keeps the local service secret out of extension storage and supports the upstream documented open/close session routes. This is session lifecycle only: provider license exchange, PlayReady key handling, and media decryption/download are not yet implemented.</p>
+      <p class="hint">The Native Messaging host keeps the local service secret out of extension storage. Install / Start sets up Python and pyplayready when needed, stores your PRD locally, and starts the service. A running service does not by itself mean a provider license will be accepted.</p>
     </section>
 
     <script type="module" src="options.js"></script>
