@@ -82,7 +82,7 @@ function renderPlayReadyStatus(status) {
     ? `Local service: reachable at ${service.endpoint}. This confirms HTTP health only; it does not confirm a loaded CDM or provisioned device.`
     : `Local service: unavailable. ${service.error || service.message || "Start the local service and refresh."}`;
 
-  sessionEl.textContent = `Session manager: ${manager.state || "unknown"} · active jobs: ${Array.isArray(manager.activeJobs) ? manager.activeJobs.length : 0} · provisioning: not implemented/configured${manager.error ? ` · error: ${manager.error}` : ""}`;
+  sessionEl.textContent = `Session manager: ${manager.state || "unknown"} · active jobs: ${Array.isArray(manager.activeJobs) ? manager.activeJobs.length : 0} · CDM: initialized only during a license operation${manager.error ? ` · error: ${manager.error}` : ""}`;
 
   const nativeEl = $("playreadyNativeHostStatus");
   if (nativeEl) {
@@ -109,7 +109,7 @@ async function refreshPlayReadyStatus() {
     if (setupEl) {
       const setup = setupResult.status === "fulfilled" ? setupResult.value : null;
       setupEl.textContent = setup
-        ? `Setup: Python ${setup.pythonInstalled ? "installed" : "missing"} · pyplayready ${setup.packageInstalled ? "installed" : "missing"} · PRD ${setup.deviceInstalled ? "installed" : "not installed"} · service ${setup.available ? "running" : "stopped"}`
+        ? `Setup: Python ${setup.pythonInstalled ? "installed" : "missing"} · pyplayready ${setup.packageInstalled ? "installed" : "missing"} · PRD file ${setup.deviceInstalled ? "present" : "missing"} · service ${setup.available ? "running" : "stopped"}`
         : `Setup status unavailable: ${setupResult.reason?.message || "native helper error"}`;
     }
   } else {
