@@ -206,6 +206,20 @@ async function testHelper() {
   $("btnTest").addEventListener("click", test);
   $("btnHelper").addEventListener("click", testHelper);
   $("btnPlayReadyRefresh").addEventListener("click", refreshPlayReadyStatus);
+  const playReadyConfig = await chrome.storage.local.get("playReadyLicenseUrl");
+  $("playReadyLicenseUrl").value = playReadyConfig.playReadyLicenseUrl || "";
+  $("btnSavePlayReadyUrl").addEventListener("click", async () => {
+    const value = $("playReadyLicenseUrl").value.trim();
+    if (value) {
+      const parsed = new URL(value);
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+        setBanner("Use an HTTPS license URL without embedded credentials.", "error");
+        return;
+      }
+    }
+    await chrome.storage.local.set({ playReadyLicenseUrl: value });
+    setBanner(value ? "PlayReady license URL saved. The player will use it only when PlayReady is explicitly enabled for a lecture." : "PlayReady license URL cleared.", "info");
+  });
 
   $("btnPrdImport").addEventListener("click", async () => {
     const button = $("btnPrdImport");
