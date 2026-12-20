@@ -121,5 +121,5 @@ export const nativePlayReadyOpen = () => call({ op: "playready-open" }, 15000);
 export const nativePlayReadyClose = (sessionId) => call({ op: "playready-close", sessionId }, 15000);
 export const nativePlayReadyLicense = ({ pssh, licenseUrl, headers = {} }) =>
   call({ op: "playready-license", pssh, licenseUrl, headers }, 60000);
-export const nativePlayReadyInstall = ({ name, prdBase64 }) =>
-  call({ op: "playready-install", name, prdBase64 }, 15 * 60 * 1000);
+export const nativePlayReadyInstall = ({ name, prdBase64, licenseHosts = [] }) =>
+  call({ op: "playready-install", name, prdBase64, licenseHosts }, 15 * 60 * 1000);
