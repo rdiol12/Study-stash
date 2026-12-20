@@ -119,3 +119,5 @@ export function nativeWriteFile(path, getNextChunk, id = `w${Date.now()}-${Math.
 export const nativePlayReadyStatus = () => call({ op: "playready-status" }, 6000);
 export const nativePlayReadyOpen = () => call({ op: "playready-open" }, 15000);
 export const nativePlayReadyClose = (sessionId) => call({ op: "playready-close", sessionId }, 15000);
+export const nativePlayReadyLicense = ({ pssh, licenseUrl, headers = {} }) =>
+  call({ op: "playready-license", pssh, licenseUrl, headers }, 60000);
