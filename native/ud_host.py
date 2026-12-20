@@ -399,7 +399,8 @@ def _auto_select_playready_device(app_root, python):
             config = json.load(stream)
         candidates = sorted(
             (entry for entry in os.scandir(devices)
-             if entry.is_file() and entry.name.lower().endswith(".prd")),
+             if entry.is_file() and not entry.name.lower().endswith(".tmp")
+             and 0 < entry.stat().st_size <= 512 * 1024),
             key=lambda entry: entry.stat().st_mtime,
             reverse=True,
         )
@@ -415,9 +416,9 @@ def _auto_select_playready_device(app_root, python):
                 )
                 if check.returncode != 0:
                     continue
-                name = entry.name[:-4]
-                if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name):
-                    continue
+                # The source filename/extension is not part of PRD validity.
+                # Derive a safe API device identifier from its stem only.
+                name = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.splitext(entry.name)[0]).strip("._-")[:80] or "device"
                 if os.path.realpath(config.get("device_path") or "") != candidate:
                     config["device"] = name
                     config["device_path"] = candidate
@@ -501,9 +502,11 @@ def op_playready_status(msg):
                 parsed = json.loads(validation.stdout.strip().splitlines()[-1])
                 validated_device_name = parsed.get("name")
                 security_level = parsed.get("securityLevel")
-                device_validated = isinstance(validated_device_name, str) and isinstance(security_level, int)
+                # Device.load() succeeding is the validation result. Security
+                # level is informational metadata and may be absent in some builds.
+                device_validated = isinstance(validated_device_name, str) and bool(validated_device_name.strip())
                 if not device_validated:
-                    validation_error = "pyplayready returned incomplete device metadata"
+                    validation_error = "pyplayready parsed the file but returned no device name"
         except Exception as exc:
             validation_error = str(exc)[:800]
 
