@@ -60,6 +60,12 @@
       </div>
       <label><input type="checkbox" id="drm" /> DRM protected (resolve keys first)</label>
       <div id="drmOpts" hidden>
+        <label for="drmSystem">DRM system</label>
+        <select id="drmSystem">
+          <option value="auto">Auto-detect from DASH manifest</option>
+          <option value="widevine">Widevine</option>
+          <option value="playready">PlayReady (pyplayready)</option>
+        </select>
         <label for="licenseUrl">License server URL</label>
         <input id="licenseUrl" type="url" placeholder="https://…/license" />
       </div>
