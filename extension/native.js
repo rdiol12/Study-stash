@@ -113,3 +113,9 @@ export function nativeWriteFile(path, getNextChunk, id = `w${Date.now()}-${Math.
     })().catch((err) => finish(reject, err instanceof Error ? err : new Error(String(err))));
   });
 }
+
+
+/** PlayReady credentials remain inside the native host; only opaque session IDs cross to the extension. */
+export const nativePlayReadyStatus = () => call({ op: "playready-status" }, 6000);
+export const nativePlayReadyOpen = () => call({ op: "playready-open" }, 15000);
+export const nativePlayReadyClose = (sessionId) => call({ op: "playready-close", sessionId }, 15000);
