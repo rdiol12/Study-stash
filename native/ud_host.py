@@ -350,6 +350,31 @@ def op_playready_install(msg):
     }
 
 
+def op_playready_start(msg):
+    """Start an already-installed local pyplayready service without reinstalling packages."""
+    root = os.environ.get("LOCALAPPDATA")
+    if not root:
+        raise RuntimeError("LOCALAPPDATA is unavailable")
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "playready-service.ps1")
+    powershell = shutil.which("powershell.exe") or shutil.which("powershell")
+    if not os.path.isfile(script) or not powershell:
+        raise RuntimeError("PlayReady startup prerequisites are missing")
+    try:
+        result = subprocess.run(
+            [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-File", script, "-Action", "Start"],
+            capture_output=True, text=True, timeout=45,
+            cwd=os.path.dirname(script),
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError("Starting the PlayReady service timed out")
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "service start failed").strip()
+        raise RuntimeError("PlayReady start failed: " + detail[-1200:])
+    return {"started": True, "message": "pyplayready service is running"}
+
+
 def op_playready_status(msg):
     root = os.environ.get("LOCALAPPDATA") or ""
     app_root = os.path.join(root, "StudyStash", "PlayReady")
@@ -472,6 +497,7 @@ HANDLERS = {
     "ping": lambda msg: {"version": VERSION, "python": sys.version.split()[0]},
     "playready-status": op_playready_status,
     "playready-install": op_playready_install,
+    "playready-start": op_playready_start,
     "playready-open": op_playready_open,
     "playready-close": op_playready_close,
     "playready-license": op_playready_license,
