@@ -123,7 +123,10 @@ async function download(job) {
   await acquireSlot(); // global cap shared with the 1080p pool
   try {
     await ensureOffscreen();
-    // 1. parse the MPD in the offscreen document (it has DOMParser)
+    if (job.stream_type === "hls" || /\.m3u8(?:\?|$)/i.test(job.url || "")) {
+      throw new Error("PlayReady HLS is not implemented yet; this PlayReady pipeline currently supports DASH/CENC MPD streams.");
+    }
+    // 1. parse the DASH MPD in the offscreen document (it has DOMParser)
     const parsed = await chrome.runtime.sendMessage({
       target: "offscreen", type: "drm-parse", mpdUrl: job.url, headers: job.headers || [], maxHeight: job.maxHeight,
     });
