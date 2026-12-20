@@ -34,7 +34,10 @@ export async function attachPlayReadyEme(video, options={}) {
   const mediaKeys=await access.createMediaKeys();
   await video.setMediaKeys(mediaKeys);
   const sessions=new Set(), pending=new Set(), requests=new Set();
-  let closed=false, lastError=null;
+  let closed=false, lastError=null, restoredSessionCount=0;
+  const savedSessionIds = persistent && Array.isArray(options.persistentSessionIds)
+    ? [...new Set(options.persistentSessionIds.filter(id => typeof id === "string" && id.length > 0 && id.length <= 512))]
+    : [];
   const emit=(type,detail)=>{try{options.onEvent?.({type,detail});}catch{}};
   async function license(message,messageType,session) {
     const payload=bytes(message);
@@ -46,8 +49,16 @@ export async function attachPlayReadyEme(video, options={}) {
       return await response.arrayBuffer();
     } finally { requests.delete(controller); }
   }
+  async function persistSession(session) {
+    if (!persistent || !session.sessionId) return;
+    try { await options.onPersistentSession?.({ sessionId: session.sessionId, expiration: Number.isFinite(session.expiration) ? session.expiration : null }); }
+    catch (error) { emit("session-persist-error", { message: error?.message || String(error) }); }
+  }
   async function encrypted(event) {
     if(closed||!event.initData||!event.initDataType) return;
+    // A restored persistent session is expected to contain the keys for this
+    // asset. Do not create another license request for the same media load.
+    if (persistent && restoredSessionCount > 0) { emit("persistent-session-reused", { count: restoredSessionCount }); return; }
     const id=event.initDataType+":"+Array.from(new Uint8Array(event.initData)).join(",");
     if(pending.has(id)) return;
     pending.add(id);
@@ -55,7 +66,7 @@ export async function attachPlayReadyEme(video, options={}) {
     try {
       session=mediaKeys.createSession(persistent?"persistent-license":"temporary"); sessions.add(session);
       session.addEventListener("message",async e=>{
-        try { const response=await license(e.message,e.messageType,session); if(closed)return; await session.update(response); emit("license-updated",{messageType:e.messageType}); }
+        try { const response=await license(e.message,e.messageType,session); if(closed)return; await session.update(response); await persistSession(session); emit("license-updated",{messageType:e.messageType,sessionId:session.sessionId||null}); }
         catch(error){lastError=error;emit("license-error",{message:error.message||String(error)});try{options.onError?.(error);}catch{}}
       });
       session.addEventListener("keystatuseschange",()=>{const statuses=[];session.keyStatuses.forEach(status=>statuses.push(status));emit("key-statuses-change",{statuses});});
@@ -67,9 +78,29 @@ export async function attachPlayReadyEme(video, options={}) {
       lastError=error;emit("session-error",{message:error.message||String(error)});try{options.onError?.(error);}catch{}
     } finally {pending.delete(id);}
   }
+  // Restore CDM-persisted licenses before the caller reloads the media source.
+  // The CDM, not extension storage, retains the actual license and keys.
+  if (persistent) {
+    for (const sessionId of savedSessionIds) {
+      const session = mediaKeys.createSession("persistent-license");
+      sessions.add(session);
+      session.addEventListener("keystatuseschange",()=>{const statuses=[];session.keyStatuses.forEach(status=>statuses.push(status));emit("key-statuses-change",{statuses,sessionId});});
+      session.addEventListener("close",()=>sessions.delete(session));
+      try {
+        const loaded = await session.load(sessionId);
+        if (loaded) { restoredSessionCount += 1; emit("persistent-session-loaded",{sessionId,expiration:Number.isFinite(session.expiration)?session.expiration:null}); }
+        else { sessions.delete(session); emit("persistent-session-missing",{sessionId}); }
+      } catch (error) {
+        sessions.delete(session);
+        try { await session.close(); } catch {}
+        emit("persistent-session-load-error",{sessionId,message:error?.message||String(error)});
+      }
+    }
+  }
   video.addEventListener("encrypted",encrypted);
   return {
     keySystem:options.keySystem||PLAYREADY_KEY_SYSTEM,mediaKeys,
+    persistentLicense:persistent,restoredSessionCount,
     get sessions(){return [...sessions];},get error(){return lastError;},
     async close(){
       if(closed)return;closed=true;video.removeEventListener("encrypted",encrypted);
