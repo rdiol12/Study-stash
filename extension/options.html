@@ -58,18 +58,18 @@
     </section>
 
     <section id="prdSection">
-      <label for="prdFile">PlayReady device file (.prd)</label>
-      <p class="hint">Recognizes both the extension's custom PRD1 container and pyplayready PRD v3 files (header <code>PRD\\x03</code>). These are different formats.</p>
+      <label for="prdFile">PlayReady device file</label>
+      <p class="hint">The filename and extension do not determine validity. Install / Start sends the selected file to the local Python host, where upstream pyplayready runs Device.load() against its contents.</p>
       <p class="hint"><strong>Custom PRD1 storage warning:</strong> importing the custom PRD1 container saves the complete original file, including its private-key section, in unencrypted Chrome extension local storage.</p>
-      <p class="hint"><strong>pyplayready PRD v3:</strong> only the format signature, filename, file size, and import time are saved. The file bytes and device credentials are not stored or used. Signature recognition is not full structural validation or provisioning.</p>
-      <input id="prdFile" type="file" accept=".prd,application/octet-stream" />
+      <p class="hint"><strong>Validation:</strong> the complete device file must pass pyplayready parsing before it is accepted. The extension stores only the filename, size, and validation time; it does not store the file bytes or credentials. A successful parse does not mean the device is provisioned.</p>
+      <input id="prdFile" type="file"  />
       <div class="actions">
-        <button id="btnPrdImport" class="primary" type="button">Identify / Import</button>
+        <button id="btnPrdImport" class="primary" type="button">Import custom PRD1</button>
         <button id="btnPrdClear" class="secondary" type="button">Clear</button>
       </div>
       <p id="prdStatus" class="hint" role="status" aria-live="polite">Checking PRD1 status…</p>
       <button id="btnPlayReadyInstall" class="primary" type="button">Install / Start pyplayready</button>
-      <p class="hint">Select your pyplayready PRD v3 file above, then install. The file is sent directly to the local Native Messaging host and stored under your Windows user profile; only identification metadata remains in extension storage. Progress shows elapsed time and the current expected stage. If setup fails, the returned installer error is shown below.</p>
+      <p class="hint">Select the device file above, then install. pyplayready validates its contents with Device.load(); the original filename and extension are not used to decide whether it is valid. The validated file is stored under your Windows user profile. Only validation metadata remains in extension storage.</p>
       <pre id="playreadyInstallLog" class="hint" role="log" aria-live="polite" style="white-space:pre-wrap;max-height:220px;overflow:auto;user-select:text">No installation log yet.</pre>
     </section>
 
