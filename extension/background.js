@@ -16,7 +16,11 @@ import {
 import * as vv from "./keyframe.js";
 import { initSniffer, streamForTab, hasStream, hlsForTab } from "./sniffer.js";
 import { importPrdFile, getPrdStatus, clearPrd } from "./prd-store.js";
-import { playReadyServiceStatus } from "./playready-service.js";
+import { createPlayReadyServiceAdapter } from "./playready-service.js";
+import { PlayReadyManager } from "./playready-manager.js";
+
+const playReadyService = createPlayReadyServiceAdapter();
+const playReadyManager = new PlayReadyManager(playReadyService, chrome.storage.local);
 import {
   startPracticuJob, listPracticuJobs, cancelPracticuJob, removePracticuJob, clearPracticuJobs,
 } from "./practicu-runner.js";
@@ -232,6 +236,7 @@ function wake() {
   chrome.alarms.create(UPDATE_ALARM, { delayInMinutes: 1, periodInMinutes: 360 });
   // the offscreen worker dies with the extension; revive any unfinished job
   resumeHdJobs().catch(() => {});
+  playReadyManager.recover().catch((err) => console.warn("PlayReady recovery failed:", err.message || err));
 }
 
 chrome.runtime.onInstalled.addListener(wake);
@@ -315,6 +320,31 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
         }
         case "prd:clear": return clearPrd();
         default: throw new Error(`unknown PRD op: ${msg.type}`);
+      }
+    })().then((data) => reply({ ok: true, data }))
+      .catch((err) => reply({ ok: false, error: err.message || String(err) }));
+    return true;
+  }
+  // PlayReady lifecycle state is separate from the legacy Widevine vv:* path.
+  if (msg && typeof msg.type === "string" && msg.type.startsWith("playready:")) {
+    (async () => {
+      switch (msg.type) {
+        case "playready:status":
+          return { ...playReadyManager.getStatus(), service: await playReadyService.checkHealth() };
+        case "playready:acquire":
+          if (typeof msg.jobId !== "string" || !msg.jobId.trim()) {
+            throw new Error("playready:acquire requires a non-empty jobId");
+          }
+          return playReadyManager.acquire(msg.jobId, msg.options || {});
+        case "playready:release":
+          if (typeof msg.jobId !== "string" || !msg.jobId.trim()) {
+            throw new Error("playready:release requires a non-empty jobId");
+          }
+          return playReadyManager.release(msg.jobId);
+        case "playready:shutdown":
+          return playReadyManager.shutdown();
+        default:
+          throw new Error(`unknown PlayReady op: ${msg.type}`);
       }
     })().then((data) => reply({ ok: true, data }))
       .catch((err) => reply({ ok: false, error: err.message || String(err) }));
@@ -645,7 +675,7 @@ async function handleVv(msg, sender) {
     case "vv:engine-install": return vv.Keyframe.engineInstall();
     case "vv:engine-update":  return vv.Keyframe.engineUpdate();
     case "vv:cdm-status":     return vv.Keyframe.cdmStatus();
-    case "vv:playready-status": return playReadyServiceStatus();
+    case "vv:playready-status": return playReadyService.checkHealth();
     case "vv:cdm-validate":   return vv.Keyframe.cdmValidate();
     case "vv:set-wvd":        return vv.Keyframe.setWvd(msg.b64, msg.name);
     case "vv:submit": {
