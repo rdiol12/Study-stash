@@ -21,8 +21,13 @@ The Options page recognizes two distinct file formats:
   credentials.
 
 For pyplayready PRD v3, signature recognition is not full structural validation,
-credential validation, provisioning, or CDM activation. The Options page reports
-these states separately. A recognized file is not loaded into a CDM.
+credential validation, provisioning, or CDM activation. **Identify / Import**
+stores metadata only. The separate **Install / Start pyplayready** action sends
+the selected bytes directly to the Native Messaging host, which stores the PRD
+under `%LOCALAPPDATA%\\StudyStash\\PlayReady\\devices` and configures the
+upstream service. Device loading is performed by pyplayready when a CDM
+operation is requested; the UI distinguishes file recognition, local file
+installation, package installation, and service health.
 
 ## PlayReady service discovery
 
@@ -38,11 +43,16 @@ contract. Do not invent route names or payload shapes.
 The extension status check confirms local-service reachability only; it does
 not verify that a provider license will be accepted or that content is authorized.
 
-The Windows bootstrap is in `native/playready-service.ps1`. It installs the
-upstream package in a per-user virtual environment, copies the selected PRD v3
-file to local application data, writes the upstream `serve.yml` configuration,
-and binds the service to `127.0.0.1:7723` by default. It does not place device
-bytes or the generated API secret in Chrome extension storage.
+The Windows bootstrap is in `native/playready-service.ps1`. The Settings
+page invokes it through Native Messaging. It creates a per-user virtual
+environment, installs upstream pyplayready, copies the selected PRD v3 file to
+local application data, writes the upstream `serve.yml` configuration, and
+binds the service to `127.0.0.1:7723` by default. If Python is absent, it
+attempts a per-user Python 3.12 install through winget. After setup, the
+extension attempts service startup on browser launch and periodically to
+recover from a stopped process. The first-time Native Messaging host
+registration remains a one-time Windows installation step. Device bytes and
+the generated API secret are not placed in Chrome extension storage.
 
 The browser's localhost host permission is already present in `manifest.json`.
 The current PlayReady health check never sends device files, private
