@@ -75,8 +75,12 @@ if ($header.Length -lt 4 -or $header[0] -ne 0x50 -or $header[1] -ne 0x52 -or
 }
 
 if (Test-Service) {
-    Write-Host "pyplayready is already responding at $baseUrl" -ForegroundColor Green
-    exit 0
+    # Stop only a process whose PID and start-time match our own record.
+    Stop-ServiceProcess
+    Start-Sleep -Milliseconds 300
+    if (Test-Service) {
+        throw "A service is already responding on port $Port but is not owned by this installer. It was left untouched."
+    }
 }
 
 New-Item -ItemType Directory -Force -Path $devicesDir | Out-Null
@@ -94,7 +98,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $venvDir "Scripts\python.exe"))) {
         if ($LASTEXITCODE -ne 0) { throw "Automatic Python installation failed. Install Python 3.12 and retry." }
         $candidate = Join-Path $env:LOCALAPPDATA "Programs\Python\Python312\python.exe"
         if (Test-Path -LiteralPath $candidate) {
-            $python = Get-Item -LiteralPath $candidate
+            $python = [pscustomobject]@{ Source = $candidate; Name = "python.exe" }
         } else {
             $python = Get-Command python.exe -ErrorAction SilentlyContinue
             if (-not $python) { $python = Get-Command py.exe -ErrorAction SilentlyContinue }
