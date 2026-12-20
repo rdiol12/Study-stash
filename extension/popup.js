@@ -720,7 +720,7 @@ async function renderStack() {
   let items = [];
   try { const res = await chrome.runtime.sendMessage({ type: "job-stack" }); items = (res && res.items) || []; }
   catch { return; }
-  const sig = JSON.stringify(items.map((i) => [i.course, i.title, i.status, i.percent]))
+  const sig = JSON.stringify(items.map((i) => [i.course, i.title, i.status, i.percent, i.error]))
     + "|" + [...collapsedCourses].sort().join(",");
   if (sig === lastStackSig) return; // nothing changed -> no redraw -> no blink
   lastStackSig = sig;
@@ -769,6 +769,14 @@ async function renderStack() {
       fill.style.width = `${it.status === "done" ? 100 : pct}%`;
       mini.appendChild(fill);
       row.append(t, s, mini);
+      if (it.error) {
+        const error = document.createElement("div");
+        error.className = "job-error";
+        error.textContent = `Error: ${it.error}`;
+        error.style.cssText = "grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; color: #fca5a5; font-size: 11px; line-height: 1.4; padding: 3px 8px 6px;";
+        error.title = it.error;
+        row.appendChild(error);
+      }
       el.appendChild(row);
     }
   }
