@@ -142,7 +142,7 @@ async function download(job) {
       const result = await nativePlayReadyLicense({
         pssh: parsed.playReadyPsshBox,
         licenseUrl: licUrl,
-        headers: headersToObj(job.license_headers || job.headers),
+        headers: headersToObj(job.license_headers && job.license_headers.length ? job.license_headers : job.headers),
       });
       keys = result.keys || [];
     } else {
