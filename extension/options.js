@@ -25,6 +25,10 @@ function prdMessage(type, payload = {}) {
 
 function renderPrdStatus(status) {
   const el = $("prdStatus");
+  if (status?.corrupted) {
+    el.textContent = status.error || "Stored PRD1 record is invalid. Clear it and import the original file again.";
+    return;
+  }
   if (!status || !status.installed) {
     el.textContent = "No PRD1 file is currently stored.";
     return;
