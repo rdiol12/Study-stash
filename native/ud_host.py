@@ -380,6 +380,51 @@ def op_playready_start(msg):
     return {"started": True, "message": "pyplayready service is running"}
 
 
+def _auto_select_playready_device(app_root, python):
+    """Adopt the newest valid PRD dropped into the private devices folder."""
+    devices = os.path.join(app_root, "devices")
+    config_path = os.path.join(app_root, "client.json")
+    if not os.path.isdir(devices) or not os.path.isfile(python) or not os.path.isfile(config_path):
+        return None
+    try:
+        with open(config_path, "r", encoding="utf-8") as stream:
+            config = json.load(stream)
+        candidates = sorted(
+            (entry for entry in os.scandir(devices)
+             if entry.is_file() and entry.name.lower().endswith(".prd")),
+            key=lambda entry: entry.stat().st_mtime,
+            reverse=True,
+        )
+        for entry in candidates:
+            candidate = os.path.realpath(entry.path)
+            try:
+                check = subprocess.run(
+                    [python, "-c",
+                     "import sys; from pyplayready.device import Device; d=Device.load(sys.argv[1]); print(d.get_name())",
+                     candidate],
+                    capture_output=True, text=True, timeout=20,
+                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                )
+                if check.returncode != 0:
+                    continue
+                name = entry.name[:-4]
+                if not re.fullmatch(r"[A-Za-z0-9_.-]{1,100}", name):
+                    continue
+                if os.path.realpath(config.get("device_path") or "") != candidate:
+                    config["device"] = name
+                    config["device_path"] = candidate
+                    temp = config_path + ".tmp"
+                    with open(temp, "w", encoding="utf-8") as stream:
+                        json.dump(config, stream)
+                    os.replace(temp, config_path)
+                return name
+            except Exception:
+                continue
+    except Exception:
+        return None
+    return None
+
+
 def op_playready_status(msg):
     root = os.environ.get("LOCALAPPDATA") or ""
     app_root = os.path.join(root, "StudyStash", "PlayReady")
@@ -406,6 +451,18 @@ def op_playready_status(msg):
             package_installed = check.returncode == 0
         except Exception:
             pass
+
+    # Automatically adopt the newest valid PRD copied into PlayReady\\devices.
+    if package_installed:
+        adopted = _auto_select_playready_device(app_root, python)
+        if adopted:
+            device_name = adopted
+            try:
+                with open(os.path.join(app_root, "client.json"), "r", encoding="utf-8") as stream:
+                    device_path = json.load(stream).get("device_path")
+                device_present = bool(device_path and os.path.isfile(device_path))
+            except Exception:
+                pass
 
     # Validate the complete locally stored device file with upstream pyplayready.
     # Return only public device metadata; never expose or copy credential material.
@@ -527,6 +584,31 @@ def op_playready_license(msg):
 
 
 
+def op_playready_test_license(msg):
+    """Run the fixed Microsoft PlayReady test transaction; never return content keys."""
+    root = os.environ.get("LOCALAPPDATA")
+    if not root:
+        raise RuntimeError("LOCALAPPDATA is unavailable")
+    config_path = os.path.join(root, "StudyStash", "PlayReady", "client.json")
+    with open(config_path, "r", encoding="utf-8") as stream:
+        config = json.load(stream)
+    hosts = config.get("license_hosts") or []
+    if "test.playready.microsoft.com" not in hosts:
+        config["license_hosts"] = list(hosts) + ["test.playready.microsoft.com"]
+        temp = config_path + ".tmp"
+        with open(temp, "w", encoding="utf-8") as stream:
+            json.dump(config, stream)
+        os.replace(temp, config_path)
+    result = op_playready_license({
+        "pssh": msg.get("pssh"),
+        "licenseUrl": "https://test.playready.microsoft.com/service/rightsmanager.asmx?cfg=(persist:false,sl:2000)",
+        "headers": {},
+    })
+    # Keys are discarded in this process and never sent back to extension UI.
+    return {"accepted": True, "keyCount": len(result.get("keys", [])),
+            "licenseHost": "test.playready.microsoft.com"}
+
+
 def op_playready_close(msg):
     device, secret = _playready_config()
     session_id = msg.get("sessionId")
@@ -546,6 +628,7 @@ HANDLERS = {
     "playready-open": op_playready_open,
     "playready-close": op_playready_close,
     "playready-license": op_playready_license,
+    "playready-test-license": op_playready_test_license,
     "list": op_list,
     "scan": op_scan,
     "drives": lambda msg: op_drives(),
