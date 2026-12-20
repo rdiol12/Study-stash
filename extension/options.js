@@ -96,7 +96,7 @@ function renderPlayReadyInstallButton(setup) {
   const button = $("btnPlayReadyInstall");
   if (!button || !setup) return;
   const ready = Boolean(setup.pythonInstalled && setup.packageInstalled &&
-    setup.deviceInstalled && setup.available);
+    setup.deviceInstalled && setup.deviceValidated && setup.available);
   if (ready) {
     button.disabled = true;
     button.textContent = "Installed / Running";
