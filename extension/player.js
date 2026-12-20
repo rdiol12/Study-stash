@@ -885,18 +885,24 @@ async function enablePlayReadyForCurrentVideo() {
   $("playReadyEme").textContent = "PlayReady active";
   // Re-open the source after MediaKeys are attached so the CDM receives any
   // encrypted/init-data events from the beginning of the CENC resource.
-  await new Promise((resolve, reject) => {
-    const onReady = () => { cleanup(); resolve(); };
-    const onError = () => { cleanup(); reject(new Error("The browser could not reload this media with PlayReady enabled.")); };
-    const cleanup = () => { video.removeEventListener("loadedmetadata", onReady); video.removeEventListener("error", onError); };
-    video.addEventListener("loadedmetadata", onReady, { once: true });
-    video.addEventListener("error", onError, { once: true });
-    video.src = source;
-    video.load();
-  });
-  if (resumeAt > 0 && Number.isFinite(video.duration)) video.currentTime = Math.min(resumeAt, Math.max(0, video.duration - 0.25));
-  if (resumePlayback) await video.play();
-  showVideoMsg("Browser-native PlayReady is attached. License messages are sent only to the configured provider endpoint.");
+  try {
+    await new Promise((resolve, reject) => {
+      const onReady = () => { cleanup(); resolve(); };
+      const onError = () => { cleanup(); reject(new Error("The browser could not reload this media with PlayReady enabled.")); };
+      const cleanup = () => { video.removeEventListener("loadedmetadata", onReady); video.removeEventListener("error", onError); };
+      video.addEventListener("loadedmetadata", onReady, { once: true });
+      video.addEventListener("error", onError, { once: true });
+      video.src = source;
+      video.load();
+    });
+    if (resumeAt > 0 && Number.isFinite(video.duration)) video.currentTime = Math.min(resumeAt, Math.max(0, video.duration - 0.25));
+    if (resumePlayback) await video.play();
+  } catch (error) {
+    playReadyControllerJob = null;
+    $("playReadyEme").textContent = "PlayReady";
+    await playReadyEmeManager.release(jobId).catch(() => {});
+    throw error;
+  }
 }
 
 $("playReadyEme").addEventListener("click", async () => {
