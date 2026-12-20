@@ -12,6 +12,7 @@ $root = Join-Path $env:LOCALAPPDATA "StudyStash\PlayReady"
 $devicesDir = Join-Path $root "devices"
 $venvDir = Join-Path $root ".venv"
 $configPath = Join-Path $root "serve.yml"
+$clientConfigPath = Join-Path $root "client.json"
 $pidPath = Join-Path $root "pyplayready.pid"
 $stdoutPath = Join-Path $root "pyplayready.stdout.log"
 $stderrPath = Join-Path $root "pyplayready.stderr.log"
@@ -135,6 +136,15 @@ users:
       - '$deviceName'
 "@
 [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
+$clientConfig = [ordered]@{ device = $deviceName; secret = $secret } | ConvertTo-Json -Compress
+[IO.File]::WriteAllText($clientConfigPath, $clientConfig, [Text.UTF8Encoding]::new($false))
+
+# Restrict the secret-bearing files and device copy to this Windows account.
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+foreach ($privatePath in @($configPath, $clientConfigPath, $deviceTarget)) {
+    & icacls.exe $privatePath /inheritance:r /grant:r "${identity}:(F)" "SYSTEM:(F)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not secure permissions on $privatePath" }
+}
 
 if (-not (Test-Path -LiteralPath $cli)) {
     throw "pyplayready CLI was not installed at the expected path: $cli"
