@@ -61,6 +61,9 @@
       <label for="playReadyTestFile">Test MP4</label>
       <input id="playReadyTestFile" type="file" accept="video/mp4,.mp4" />
       <p id="playReadyTestStatus" class="muted">No test file selected.</p>
+      <div class="actions"><button id="btnEmeProbe" class="secondary" type="button">Run EME capability test</button></div>
+      <p id="emeProbeStatus" class="muted">EME capability test has not been run.</p>
+      <div id="emeProbeResults" class="muted" aria-live="polite"></div>
       <video id="playReadyTestVideo" controls playsinline style="display:none;width:100%;max-height:360px;background:#111"></video>
     </section>
 
