@@ -2,13 +2,12 @@
 
 The PRD stays in the per-user application-data directory. The extension sends
 only a manifest PSSH, an HTTPS license URL, and request headers over Native
-Messaging. Keys are returned only to the requesting extension process.
+Messaging. Only license acceptance and a key-record count leave the isolated CDM process; content keys are never exported.
 """
 import base64
 import ipaddress
 import json
 import os
-import re
 import socket
 import sys
 from urllib.parse import urlsplit
@@ -23,25 +22,6 @@ def fail(message):
     print(json.dumps({"ok": False, "error": message}))
     raise SystemExit(0)
 
-
-def key_field_hex(value, field_name):
-    """Normalize pyplayready key fields across bytes and string APIs."""
-    hex_value = getattr(value, "hex", None)
-    if callable(hex_value):
-        normalized = hex_value()
-    elif isinstance(hex_value, str):
-        normalized = hex_value
-    elif isinstance(value, (bytes, bytearray, memoryview)):
-        normalized = bytes(value).hex()
-    elif isinstance(value, str):
-        normalized = value
-    else:
-        raise TypeError(f"Unsupported PlayReady {field_name} type")
-
-    normalized = normalized.replace("-", "").removeprefix("0x").lower()
-    if len(normalized) != 32 or not re.fullmatch(r"[0-9a-f]{32}", normalized):
-        raise ValueError(f"PlayReady {field_name} must be a 128-bit hexadecimal value")
-    return normalized
 
 
 def main():
