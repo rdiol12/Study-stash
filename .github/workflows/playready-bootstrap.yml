@@ -1,0 +1,43 @@
+name: PlayReady bootstrap checks
+
+on:
+  push:
+    branches: [master, feat/auto-playready-bootstrap]
+  pull_request:
+    branches: [master]
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check Python syntax
+        run: python -m py_compile native/ud_host.py native/playready_license.py
+      - name: Parse PowerShell installer
+        shell: pwsh
+        run: |
+          $tokens = $null
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PWD "native/playready-service.ps1"),
+            [ref]$tokens,
+            [ref]$errors
+          ) | Out-Null
+          if ($errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error ("Line {0}, Column {1}: {2}" -f $_.Extent.StartLineNumber, $_.Extent.StartColumnNumber, $_.Message) }
+          }
+      - name: Run PlayReady extension tests
+        run: >-
+          node --experimental-default-type=module --test
+          extension/playready-eme.test.mjs
+          extension/playready-eme-manager.test.mjs
+          extension/playready-manager.test.mjs
+          extension/playready-service.test.mjs
+          extension/prd-device.test.mjs
+          extension/prd-store.test.mjs

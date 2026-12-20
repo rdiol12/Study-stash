@@ -1,5 +1,5 @@
 import { api, getSettings, setSettings } from "./common.js";
-import { nativeDrives, nativePing } from "./native.js";
+import { nativeDrives, nativePing, nativePlayReadyInstall, nativePlayReadyStatus } from "./native.js";
 import { importPyPlayReadyPrd, getPyPlayReadyPrdStatus, clearPyPlayReadyPrd } from "./prd-device.js";
 
 const $ = (id) => document.getElementById(id);
@@ -82,7 +82,7 @@ function renderPlayReadyStatus(status) {
     ? `Local service: reachable at ${service.endpoint}. This confirms HTTP health only; it does not confirm a loaded CDM or provisioned device.`
     : `Local service: unavailable. ${service.error || service.message || "Start the local service and refresh."}`;
 
-  sessionEl.textContent = `Session manager: ${manager.state || "unknown"} · active jobs: ${Array.isArray(manager.activeJobs) ? manager.activeJobs.length : 0} · provisioning: not implemented/configured${manager.error ? ` · error: ${manager.error}` : ""}`;
+  sessionEl.textContent = `Session manager: ${manager.state || "unknown"} · active jobs: ${Array.isArray(manager.activeJobs) ? manager.activeJobs.length : 0} · CDM: initialized only during a license operation${manager.error ? ` · error: ${manager.error}` : ""}`;
 
   const nativeEl = $("playreadyNativeHostStatus");
   if (nativeEl) {
@@ -94,9 +94,10 @@ function renderPlayReadyStatus(status) {
 }
 
 async function refreshPlayReadyStatus() {
-  const [playReadyResult, nativeResult] = await Promise.allSettled([
+  const [playReadyResult, nativeResult, setupResult] = await Promise.allSettled([
     playReadyMessage("playready:status"),
     nativePing(),
+    nativePlayReadyStatus(),
   ]);
   if (playReadyResult.status === "fulfilled") {
     const status = playReadyResult.value;
@@ -104,6 +105,13 @@ async function refreshPlayReadyStatus() {
       ? { available: true, version: nativeResult.value.version, python: nativeResult.value.python }
       : { available: false, error: nativeResult.reason?.message || "helper unavailable" };
     renderPlayReadyStatus(status);
+    const setupEl = $("playreadyInstallStatus");
+    if (setupEl) {
+      const setup = setupResult.status === "fulfilled" ? setupResult.value : null;
+      setupEl.textContent = setup
+        ? `Setup: Python ${setup.pythonInstalled ? "installed" : "missing"} · pyplayready ${setup.packageInstalled ? "installed" : "missing"} · PRD file ${setup.deviceInstalled ? "present" : "missing"} · service ${setup.available ? "running" : "stopped"}`
+        : `Setup status unavailable: ${setupResult.reason?.message || "native helper error"}`;
+    }
   } else {
     $("playreadyServiceStatus").textContent = `Could not read PlayReady status: ${playReadyResult.reason?.message || "unknown error"}`;
     $("playreadySessionStatus").textContent = "Session manager: status unavailable.";
@@ -112,6 +120,30 @@ async function refreshPlayReadyStatus() {
       ? `Native Messaging host: connected · v${nativeResult.value.version || "unknown"} · Python ${nativeResult.value.python || "unknown"}`
       : `Native Messaging host: unavailable · ${nativeResult.reason?.message || "helper unavailable"}`;
   }
+}
+
+async function installPlayReadySelection() {
+  const file = $("prdFile").files?.[0];
+  if (!file) throw new Error("Choose your pyplayready PRD v3 .prd file first.");
+  if (file.size > 512 * 1024) throw new Error("The PRD file exceeds the 512 KiB setup limit.");
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x52 || bytes[2] !== 0x44 || bytes[3] !== 0x03) {
+    throw new Error("This installer accepts pyplayready PRD v3 files only (PRD\\x03).");
+  }
+  await importPyPlayReadyPrd(buffer, file.name); // metadata only; bytes go directly to Native Messaging
+  const licenseHosts = ($("playReadyLicenseHosts").value || "")
+    .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
+  for (const host of licenseHosts) {
+    if (host.length > 253 || !/^(?=.{1,253}$)[a-z0-9.-]+$/.test(host) ||
+        host.split(".").some((label) => !label || label.length > 63 || label.startsWith("-") || label.endsWith("-"))) {
+      throw new Error("License allowlist entries must be exact DNS hostnames, separated by commas.");
+    }
+  }
+  await chrome.storage.local.set({ playReadyLicenseHosts: licenseHosts.join(", ") });
+  const result = await nativePlayReadyInstall({ name: file.name, prdBase64: bytesToBase64(buffer), licenseHosts });
+  $("prdFile").value = "";
+  return result;
 }
 
 async function importPrdSelection() {
@@ -206,8 +238,25 @@ async function testHelper() {
   $("btnTest").addEventListener("click", test);
   $("btnHelper").addEventListener("click", testHelper);
   $("btnPlayReadyRefresh").addEventListener("click", refreshPlayReadyStatus);
-  const playReadyConfig = await chrome.storage.local.get("playReadyLicenseUrl");
+  $("btnPlayReadyInstall").addEventListener("click", async () => {
+    const button = $("btnPlayReadyInstall");
+    button.disabled = true;
+    button.textContent = "Installing…";
+    setBanner("Installing Python if needed, creating the isolated environment, installing pyplayready, securing your PRD, and starting the local service. This can take several minutes.", "info");
+    try {
+      const result = await installPlayReadySelection();
+      setBanner(result.message || "pyplayready installed and started.", "info");
+    } catch (err) {
+      setBanner(err.message || String(err));
+    } finally {
+      button.disabled = false;
+      button.textContent = "Install / Start pyplayready";
+      await Promise.all([refreshPrdStatus(), refreshPlayReadyStatus()]);
+    }
+  });
+  const playReadyConfig = await chrome.storage.local.get(["playReadyLicenseUrl", "playReadyLicenseHosts"]);
   $("playReadyLicenseUrl").value = playReadyConfig.playReadyLicenseUrl || "";
+  $("playReadyLicenseHosts").value = playReadyConfig.playReadyLicenseHosts || "";
   $("btnSavePlayReadyUrl").addEventListener("click", async () => {
     const value = $("playReadyLicenseUrl").value.trim();
     if (value) {

@@ -1,7 +1,7 @@
 import { api, getSettings, getPrefs, queueAuto, setCourseRoot, parseCourseUrl, getBearer, exportCookiesTxt } from "./common.js";
 import { findCourse, fetchCurriculum, buildPlan, freshLicenseToken } from "./udemy-api.js";
 import { installNameGuard } from "./name-guard.js";
-import { nativeExists, nativeUpdateCheck, nativeUpdateApply } from "./native.js";
+import { nativeExists, nativeUpdateCheck, nativeUpdateApply, nativePlayReadyStart } from "./native.js";
 import { setConcurrency } from "./gate.js";
 
 // exactly one listener is allowed across ALL extension contexts, and download
@@ -219,6 +219,7 @@ function schedule() {
 // reports how far behind origin/master this install is. The popup reads the
 // stored result and offers a one-click update; nothing installs on its own.
 const UPDATE_ALARM = "update-check";
+const PLAYREADY_ALARM = "playready-service-keepalive";
 const UPDATE_KEY = "updateInfo";
 
 async function checkForUpdate() {
@@ -240,6 +241,10 @@ async function applyUpdate() {
 function wake() {
   schedule();
   chrome.alarms.create(UPDATE_ALARM, { delayInMinutes: 1, periodInMinutes: 360 });
+  chrome.alarms.create(PLAYREADY_ALARM, { delayInMinutes: 2, periodInMinutes: 5 });
+  // Start the per-user PlayReady service after browser startup if it was installed.
+  // Missing setup is expected on a fresh install and must not block other features.
+  nativePlayReadyStart().catch(() => {});
   // the offscreen worker dies with the extension; revive any unfinished job
   resumeHdJobs().catch(() => {});
 }
@@ -270,6 +275,7 @@ chrome.downloads.onChanged.addListener(async (delta) => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === POLL_ALARM) refreshBadge();
   if (alarm.name === UPDATE_ALARM) checkForUpdate().catch(() => {});
+  if (alarm.name === PLAYREADY_ALARM) nativePlayReadyStart().catch(() => {});
 });
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {

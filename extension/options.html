@@ -68,9 +68,14 @@
         <button id="btnPrdClear" class="secondary" type="button">Clear</button>
       </div>
       <p id="prdStatus" class="hint" role="status" aria-live="polite">Checking PRD1 status…</p>
+      <button id="btnPlayReadyInstall" class="primary" type="button">Install / Start pyplayready</button>
+      <p class="hint">Select your pyplayready PRD v3 file above, then install. The file is sent directly to the local Native Messaging host and stored under your Windows user profile; only identification metadata remains in extension storage.</p>
     </section>
 
     <section id="playreadySection">
+      <label for="playReadyLicenseHosts">PlayReady license host allowlist (optional)</label>
+      <input id="playReadyLicenseHosts" type="text" placeholder="license.example.com, auth.example.com" />
+      <p class="hint">Comma-separated exact hostnames used by your own license service. No wildcards or URL paths. These are stored in the protected local Windows config when you click Install / Start. Leave blank to install the runtime without enabling license requests.</p>
       <label for="playReadyLicenseUrl">Provider-authorized PlayReady license URL</label>
       <input id="playReadyLicenseUrl" type="url" placeholder="https://provider.example/license" />
       <p class="hint">Optional. Used only by the built-in player after you click PlayReady. The endpoint must be the provider-approved EME license URL and accept a binary EME license-message POST without browser cookies. HTTPS is required. Provider-specific token/signature flows are not implemented here.</p>
@@ -79,9 +84,10 @@
       <p class="hint">Service reachability, imported PRD1 validation, and CDM provisioning are separate states.</p>
       <p id="playreadyServiceStatus" class="hint" role="status" aria-live="polite">Checking local service…</p>
       <p id="playreadySessionStatus" class="hint">Checking session manager…</p>
+      <p id="playreadyInstallStatus" class="hint" role="status" aria-live="polite">Checking Python / pyplayready installation…</p>
       <p id="playreadyNativeHostStatus" class="hint" role="status" aria-live="polite">Checking Native Messaging host…</p>
       <button id="btnPlayReadyRefresh" class="secondary" type="button">Refresh PlayReady status</button>
-      <p class="hint">The Native Messaging host keeps the local service secret out of extension storage and supports the upstream documented open/close session routes. This is session lifecycle only: provider license exchange, PlayReady key handling, and media decryption/download are not yet implemented.</p>
+      <p class="hint">The Native Messaging host keeps the local service secret out of extension storage. Install / Start sets up Python and pyplayready when needed, stores your PRD locally, and starts the service. A running service does not by itself mean a provider license will be accepted.</p>
     </section>
 
     <script type="module" src="options.js"></script>

@@ -82,7 +82,9 @@ test("7. failed job cleanup", async () => {
   const svc = makeService();
   const mgr = new PlayReadyManager(svc);
   await mgr.acquire("j1");
-  try { throw new Error("boom"); } finally { await mgr.release("j1"); }
+  await assert.rejects(async () => {
+    try { throw new Error("boom"); } finally { await mgr.release("j1"); }
+  }, /boom/);
   assert.equal(mgr.getStatus().state, PlayReadyState.INACTIVE);
 });
 
