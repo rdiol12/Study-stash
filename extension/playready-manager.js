@@ -92,6 +92,13 @@ export class PlayReadyManager {
   }
 
   async release(jobId) {
+    // A release can arrive while connect/createSession is still pending. Wait
+    // for acquisition to settle before deciding whether the session is idle.
+    const pendingAcquire = this._acquirePromise;
+    if (pendingAcquire) {
+      try { await pendingAcquire; } catch { /* preserve the acquisition error */ }
+    }
+
     this.jobs.delete(jobId);
     if (!this.sessionId) {
       if (this.jobs.size === 0 && this.state !== PlayReadyState.ERROR) {
@@ -109,20 +116,27 @@ export class PlayReadyManager {
 
   async shutdown() {
     if (this._shutdownPromise) return this._shutdownPromise;
-    if (!this.sessionId) {
-      this.jobs.clear();
-      if (this.state !== PlayReadyState.ERROR) {
-        this.state = PlayReadyState.INACTIVE;
-      }
-      await this._saveOwner();
-      return this.getStatus();
-    }
 
-    const targetSessionId = this.sessionId;
-    this.state = PlayReadyState.STOPPING;
-
+    // shutdown during STARTING must not return early and leave a newly-created
+    // session running after the caller believes it has stopped.
+    const pendingAcquire = this._acquirePromise;
     this._shutdownPromise = (async () => {
       try {
+        if (pendingAcquire) {
+          try { await pendingAcquire; } catch { /* nothing was acquired */ }
+        }
+
+        if (!this.sessionId) {
+          this.jobs.clear();
+          if (this.state !== PlayReadyState.ERROR) {
+            this.state = PlayReadyState.INACTIVE;
+          }
+          await this._saveOwner();
+          return this.getStatus();
+        }
+
+        const targetSessionId = this.sessionId;
+        this.state = PlayReadyState.STOPPING;
         await this.service.closeSession(targetSessionId);
         this.sessionId = null;
         this.jobs.clear();
@@ -165,9 +179,12 @@ export class PlayReadyManager {
         await this._saveOwner();
       }
     } catch (err) {
+      // A transient status-check failure is not proof that the remote session
+      // disappeared. Keep its identity and owners so a later recovery can retry.
+      this.sessionId = saved.sessionId;
+      this.jobs = new Set(Array.isArray(saved.jobs) ? saved.jobs : []);
       this.state = PlayReadyState.ERROR;
       this.lastError = err && err.message ? err.message : String(err);
-    }
     return this.getStatus();
   }
 
