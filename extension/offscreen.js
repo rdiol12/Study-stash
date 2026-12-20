@@ -187,16 +187,24 @@ function u8ToB64(u8) { let s = ""; for (let i = 0; i < u8.length; i++) s += Stri
 // The license request itself is done by the service worker (cookies), not here.
 async function drmParse(msg) {
   if (!self.DASH) throw new Error("DASH module not loaded");
-  const mpdText = await (await fetch(msg.mpdUrl, { credentials: "include" })).text();
+  const mpdText = await (await fetch(msg.mpdUrl, { headers: headersObj(msg.headers), credentials: "include" })).text();
   const man = self.DASH.parseMPD(mpdText, msg.mpdUrl, msg.maxHeight ? String(msg.maxHeight) : "best");
-  if (!man.psshInit) return { ok: false, error: "no Widevine PSSH found in the manifest" };
-  return { ok: true, psshInit: u8ToB64(man.psshInit), licenseUrl: man.licenseUrl, video: man.video, audio: man.audio };
+  if (!man.psshInit && !man.playReadyPsshBox) return { ok: false, error: "no supported Widevine or PlayReady PSSH found in the manifest" };
+  return {
+    ok: true,
+    psshInit: man.psshInit ? u8ToB64(man.psshInit) : null,
+    licenseUrl: man.licenseUrl,
+    playReadyPsshBox: man.playReadyPsshBox,
+    playReadyLicenseUrl: man.playReadyLicenseUrl,
+    video: man.video, audio: man.audio,
+  };
 }
 
 // Step 3 (offscreen): download the tracks, CENC/CBCS-decrypt with the keys the
 // service worker obtained, mux, and hand back a blob URL.
 async function drmDecrypt(msg) {
   const { jobId, index, video, audio, keysByKid } = msg;
+  const segmentHeaders = headersObj(msg.headers);
   const key = keyOf(jobId, index); const ctx = { cancelled: false };
   builds.set(key, ctx);
   try {
@@ -207,7 +215,7 @@ async function drmDecrypt(msg) {
     for (const [name, tr] of tracks) {
       const parts = []; const urls = (tr.init ? [tr.init] : []).concat(tr.segments);
       for (const u of urls) {
-        const b = await fetchBytesH(u, ctx, {}); parts.push(b); bytes += b.length; done += 1;
+        const b = await fetchBytesH(u, ctx, segmentHeaders); parts.push(b); bytes += b.length; done += 1;
         report({ jobId, index, stage: `downloading ${name}`, segDone: done, segTotal: totalSegs, bytes });
       }
       report({ jobId, index, stage: `decrypting ${name}`, segDone: done, segTotal: totalSegs, bytes });
