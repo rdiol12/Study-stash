@@ -26,6 +26,7 @@
         <span id="pEngine" class="pill pill-wait">engine…</span>
         <span id="pCdm" class="pill pill-wait">Widevine…</span>
         <span id="pPlayReady" class="pill pill-wait">PlayReady service…</span>
+        <span id="pPlayReadyDevice" class="pill pill-wait">PlayReady device…</span>
         <span id="pPlayReadySession" class="pill pill-wait">Session: closed / inactive</span>
       </span>
     </header>
@@ -41,7 +42,7 @@
         <input id="wvdFile" type="file" accept=".wvd" hidden />
       </div>
       <p class="hint" id="setupHint">Standalone Widevine engine. Load a <code>.wvd</code> file here. PlayReady DASH uses your local pyplayready PRD device and the configured license-host allowlist.</p>
-      <p class="hint">PlayReady service endpoint: <code>http://127.0.0.1:7723/</code>. The status indicator checks service availability only; it does not mean a device is loaded or a license is authorized.</p>
+      <p class="hint">PlayReady service endpoint: <code>http://127.0.0.1:7723/</code>. Service availability and pyplayready device validation are shown separately.</p>
     </section>
 
     <section>
