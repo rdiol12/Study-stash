@@ -295,8 +295,8 @@ def op_playready_install(msg):
         device_bytes = base64.b64decode(encoded, validate=True)
     except Exception:
         raise ValueError("PRD payload is not valid base64")
-    if len(device_bytes) < 4 or len(device_bytes) > 512 * 1024 or device_bytes[:4] != bytes((0x50, 0x52, 0x44, 0x03)):
-        raise ValueError("Selected file is not a supported pyplayready PRD v3 device file")
+    if len(device_bytes) < 1 or len(device_bytes) > 512 * 1024:
+        raise ValueError("PRD payload is empty or exceeds the 512 KiB setup limit")
 
     app_root = os.path.join(root, "StudyStash", "PlayReady")
     devices = os.path.join(app_root, "devices")
