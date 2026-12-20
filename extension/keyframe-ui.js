@@ -28,6 +28,31 @@ function pill(el, text, cls) {
   el.className = `pill ${cls}`;
 }
 
+function pr(type, extra = {}) {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage({ type, ...extra }, (res) => {
+      const err = chrome.runtime.lastError;
+      if (err) return reject(new Error(err.message));
+      if (!res) return reject(new Error("no response from the extension worker"));
+      res.ok ? resolve(res.data) : reject(new Error(res.error || "PlayReady error"));
+    });
+  });
+}
+
+function renderPlayReadySession(el, status) {
+  if (!el) return;
+  const state = status?.state || "INACTIVE";
+  const map = {
+    INACTIVE: ["Session: closed / inactive", "pill-wait"],
+    STARTING: ["Session: starting", "pill-wait"],
+    ACTIVE: ["Session: active", "pill-ok"],
+    STOPPING: ["Session: stopping", "pill-wait"],
+    ERROR: [status.error ? `Session: error (${status.error})` : "Session: error", "pill-bad"],
+  };
+  const [label, cls] = map[state] || ["Session: unknown", "pill-wait"];
+  pill(el, label, cls);
+}
+
 // ------------------------------------------------------------- status
 
 async function refreshStatus() {
@@ -50,11 +75,17 @@ async function refreshStatus() {
     pill($("pCdm"), "Widevine ?", "pill-wait");
   }
   try {
-    const pr = await vv("vv:playready-status");
-    pill($("pPlayReady"), pr.available ? "PlayReady service online" : "PlayReady service offline",
-      pr.available ? "pill-ok" : "pill-wait");
+    const prStatus = await vv("vv:playready-status");
+    pill($("pPlayReady"), prStatus.available ? "PlayReady service online" : "PlayReady service offline",
+      prStatus.available ? "pill-ok" : "pill-wait");
   } catch {
     pill($("pPlayReady"), "PlayReady service ?", "pill-wait");
+  }
+  try {
+    const session = await pr("playready:status");
+    renderPlayReadySession($("pPlayReadySession"), session);
+  } catch {
+    pill($("pPlayReadySession"), "Session: unavailable", "pill-wait");
   }
 }
 
