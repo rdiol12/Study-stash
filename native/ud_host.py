@@ -29,7 +29,7 @@ import re
 import urllib.error
 import urllib.request
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 # Open writers for streamed file writes, keyed by id. A connectNative port keeps
 # one host process alive for the whole stream, so the handle persists here.
