@@ -91,6 +91,28 @@ Study Stash is actively developed. Some integrations are diagnostics or partial 
 
 For implementation status and known PlayReady integration boundaries, see [APPLY.md](APPLY.md).
 
+## Disclaimer, user responsibility, and notices
+
+**Use Study Stash at your own risk.** The software is provided **“AS IS” and “AS AVAILABLE,”** without warranties or guarantees of any kind, to the maximum extent permitted by applicable law.
+
+By using, installing, modifying, or distributing Study Stash, you are responsible for:
+
+- Ensuring that your use complies with all applicable laws, regulations, copyright rules, and the terms that apply to the websites, courses, and services you access.
+- Obtaining any permission or authorization required before downloading, copying, storing, or sharing course materials or other media.
+- Using your own accounts and access rights appropriately, and protecting your credentials and downloaded files.
+- Checking that downloads are permitted by the relevant content provider and that you have the right to keep or use the resulting files.
+- Any consequences arising from your use, configuration, modification, or distribution of the software.
+
+**No responsibility for user activity or content.** The maintainers and contributors are not responsible for how users operate the software, what content users access or save, or any claims, losses, damages, account actions, or legal issues arising from a user's conduct. To the maximum extent permitted by applicable law, the maintainers and contributors disclaim liability for damages arising from the use of, inability to use, or reliance on this software. Nothing in this notice excludes liability that cannot legally be excluded.
+
+**No guarantee of operation.** Features may be incomplete, change without notice, or stop working because of browser updates, provider changes, network conditions, or third-party services. You are responsible for backups and for verifying the integrity and safety of files produced by the software.
+
+**Third-party services and trademarks.** Study Stash is an independent project. Unless explicitly stated otherwise, it is not affiliated with, endorsed by, or sponsored by Udemy, Microsoft, Google, or any course provider. Third-party names and trademarks belong to their respective owners.
+
+**Protected media notice.** DRM, EME, manifest, and license-related features have provider- and platform-specific limitations. A technical diagnostic or successful test-license response does not grant permission to access, copy, decrypt, or redistribute protected content. Do not use the project to bypass access controls or license restrictions. Follow the content provider's authorized playback and download options.
+
+**Not legal advice.** This README is a general project notice, not legal advice, and may not be sufficient for every jurisdiction or distribution model. If you distribute the software or need legally enforceable terms, obtain advice from a qualified lawyer and publish a license/terms document appropriate to your situation.
+
 ## Contributing
 
 Bug reports and focused pull requests are welcome. Include:
