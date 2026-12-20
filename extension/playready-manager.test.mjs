@@ -109,7 +109,7 @@ test("10. session shutdown timeout", async () => {
   assert.equal(mgr.getStatus().state, PlayReadyState.ERROR);
 });
 
-test("11. background worker recovery", async () => {
+test("11. background worker recovery closes stale session because upstream has no status route", async () => {
   const storage = makeMemoryStorage();
   const svc = makeService();
   const mgr1 = new PlayReadyManager(svc, storage);
@@ -117,8 +117,9 @@ test("11. background worker recovery", async () => {
 
   const mgr2 = new PlayReadyManager(svc, storage);
   const st = await mgr2.recover();
-  assert.equal(st.state, PlayReadyState.ACTIVE);
-  assert.equal(st.sessionId, "s-1");
+  assert.equal(st.state, PlayReadyState.INACTIVE);
+  assert.equal(st.sessionId, null);
+  assert.ok(svc.calls.some((c) => Array.isArray(c) && c[0] === "close" && c[1] === "s-1"));
 });
 
 test("12. backend returning malformed responses", async () => {
@@ -161,7 +162,7 @@ test("15. serialized acquire and release during startup prevent leaks", async ()
   assert.ok(svc.calls.some((c) => Array.isArray(c) && c[0] === "close" && c[1] === "s-race"));
 });
 
-test("16. recover preserves owner record on transient backend error", async () => {
+test("16. recovery clears stale owner and reports close failure", async () => {
   const storage = makeMemoryStorage();
   const svc = makeService();
   const mgr1 = new PlayReadyManager(svc, storage);
@@ -173,8 +174,8 @@ test("16. recover preserves owner record on transient backend error", async () =
   const mgr2 = new PlayReadyManager(flaky, storage);
   const st = await mgr2.recover();
   assert.equal(st.state, PlayReadyState.ERROR);
-  assert.equal(st.sessionId, "s-1");
-  assert.ok(storage.map.has("playready.owner"));
+  assert.equal(st.sessionId, null);
+  assert.equal(storage.map.has("playready.owner"), false);
 });
 
 test("adapter health check distinguishes reachability from session support", async () => {
