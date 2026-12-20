@@ -124,7 +124,7 @@ async function download(job) {
   try {
     await ensureOffscreen();
     if (job.stream_type === "hls" || /\.m3u8(?:\?|$)/i.test(job.url || "")) {
-      throw new Error("PlayReady HLS is not implemented yet; this PlayReady pipeline currently supports DASH/CENC MPD streams.");
+      throw new Error("DRM-protected HLS is not implemented yet; the DRM pipeline currently supports DASH/CENC MPD streams.");
     }
     // 1. parse the DASH MPD in the offscreen document (it has DOMParser)
     const parsed = await chrome.runtime.sendMessage({
