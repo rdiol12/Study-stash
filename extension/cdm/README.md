@@ -35,10 +35,8 @@ license parsing, and key enumeration, but the HTTP endpoint reference inspected
 for this integration does not establish a complete remote challenge/license
 contract. Do not invent route names or payload shapes.
 
-The current extension adapter does not call the authenticated routes: it only
-checks the unauthenticated root health response. A successful health check
-confirms reachability only; it does not verify that a configured device can open
-a session, that a provider license will be accepted, or that content is authorized.
+The extension status check confirms local-service reachability only; it does
+not verify that a provider license will be accepted or that content is authorized.
 
 The Windows bootstrap is in `native/playready-service.ps1`. It installs the
 upstream package in a per-user virtual environment, copies the selected PRD v3
@@ -78,10 +76,25 @@ Messaging. Upstream does not document a session-status route, so worker restart
 recovery best-effort closes a previously persisted session and starts fresh;
 it does not claim that an old session is still active.
 
-**Still not a complete PlayReady downloader:** the documented upstream HTTP
-server exposes no challenge-generation, provider-license exchange, license
-parsing, or key-enumeration routes. The extension does not yet connect
-pyplayready's Python CDM API to the provider's authorized license flow, nor
-does it feed PlayReady keys into the existing CENC download pipeline. The
-existing Widevine downloader remains separate. No successful PlayReady media
-download is claimed by this bridge.
+## PlayReady DASH download path
+
+The Keyframe downloader now supports PlayReady-protected DASH manifests. It
+extracts the PlayReady PSSH and license URL, then calls the native host's
+one-shot playready-license operation. The native host starts
+native/playready_license.py in the isolated pyplayready virtual environment.
+That helper loads the locally installed PRD, opens a CDM session, creates the
+license challenge, posts it to an HTTPS license hostname explicitly allowlisted
+in client.json, parses the response, returns KID/key pairs, and always closes
+the session. The extension passes those keys to the existing CENC decrypt/mux
+pipeline. Keys are held only in the active extension job and are not persisted.
+
+Install with -LicenseHost "license.example.com" (repeat the parameter for
+additional exact hostnames). The PlayReady path rejects non-HTTPS URLs,
+redirects, hosts outside the local allowlist, and non-public DNS answers.
+This is defense in depth, not a substitute for a controlled egress proxy
+against DNS rebinding or a compromised allowlisted hostname.
+
+This first integration covers DASH/CENC. PlayReady HLS is not implemented;
+the existing plain-HLS downloader remains unchanged. Widevine remains on its
+existing separate CDM path. Do not use the downloader for content unless you
+own it or have explicit permission to export it.
