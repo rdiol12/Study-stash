@@ -157,7 +157,9 @@ if ($deviceName -notmatch '^[A-Za-z0-9_.-]{1,100}$') {
 }
 
 $deviceTarget = Join-Path $devicesDir ([IO.Path]::GetFileName($source))
-Copy-Item -LiteralPath $source -Destination $deviceTarget -Force
+if ([IO.Path]::GetFullPath($source) -ne [IO.Path]::GetFullPath($deviceTarget)) {
+    Copy-Item -LiteralPath $source -Destination $deviceTarget -Force
+}
 
 # Generate a per-install secret. It is written only to this user's local config;
 # it is never embedded in extension source or printed to the console.
