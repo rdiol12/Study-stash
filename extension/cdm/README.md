@@ -62,3 +62,26 @@ provider-specific license exchange, or media export pipeline is implemented.
 The job-runner is a lifecycle orchestration primitive, not a stream downloader
 and is not connected to `vv:*` or `practicu:*`. Widevine and Practicu remain
 separate and unchanged.
+
+
+## Native Messaging session bridge
+
+The native host reads the generated `client.json` under
+`%LOCALAPPDATA%\StudyStash\PlayReady` and keeps the shared secret out of
+extension storage and JavaScript. It calls only the documented upstream
+`GET /{device}/open` and `GET /{device}/close/{session_id}` routes. The
+bootstrap restricts ACLs on the secret-bearing configuration and device file
+to the current Windows account and SYSTEM.
+
+The extension can now open and close an upstream CDM session through Native
+Messaging. Upstream does not document a session-status route, so worker restart
+recovery best-effort closes a previously persisted session and starts fresh;
+it does not claim that an old session is still active.
+
+**Still not a complete PlayReady downloader:** the documented upstream HTTP
+server exposes no challenge-generation, provider-license exchange, license
+parsing, or key-enumeration routes. The extension does not yet connect
+pyplayready's Python CDM API to the provider's authorized license flow, nor
+does it feed PlayReady keys into the existing CENC download pipeline. The
+existing Widevine downloader remains separate. No successful PlayReady media
+download is claimed by this bridge.
