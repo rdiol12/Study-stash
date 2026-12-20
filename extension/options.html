@@ -58,12 +58,13 @@
     </section>
 
     <section id="prdSection">
-      <label for="prdFile">PRD1 device file</label>
-      <p class="hint">Import a PRD1 container for local file management. The extension checks its PRD1 header, metadata, section lengths, and file boundaries. It does not use the private-key section.</p>
-      <p class="hint"><strong>Storage warning:</strong> the complete original file, including its private-key section, is saved in Chrome extension local storage. This storage is not encrypted by this feature. Only import a file if you accept that risk; clear it when no longer needed.</p>
+      <label for="prdFile">PlayReady device file (.prd)</label>
+      <p class="hint">Recognizes both the extension's custom PRD1 container and pyplayready PRD v3 files (header <code>PRD\\x03</code>). These are different formats.</p>
+      <p class="hint"><strong>Custom PRD1 storage warning:</strong> importing the custom PRD1 container saves the complete original file, including its private-key section, in unencrypted Chrome extension local storage.</p>
+      <p class="hint"><strong>pyplayready PRD v3:</strong> only the format signature, filename, file size, and import time are saved. The file bytes and device credentials are not stored or used. Signature recognition is not full structural validation or provisioning.</p>
       <input id="prdFile" type="file" accept=".prd,application/octet-stream" />
       <div class="actions">
-        <button id="btnPrdImport" class="primary" type="button">Import / Replace</button>
+        <button id="btnPrdImport" class="primary" type="button">Identify / Import</button>
         <button id="btnPrdClear" class="secondary" type="button">Clear</button>
       </div>
       <p id="prdStatus" class="hint" role="status" aria-live="polite">Checking PRD1 status…</p>
