@@ -78,6 +78,16 @@ async function refreshStatus() {
     const prStatus = await vv("vv:playready-status");
     pill($("pPlayReady"), prStatus.available ? "PlayReady service online" : "PlayReady service offline",
       prStatus.available ? "pill-ok" : "pill-wait");
+    const devicePill = $("pPlayReadyDevice");
+    if (devicePill) {
+      const validated = prStatus.deviceValidated === true;
+      const failed = Boolean(prStatus.validationError);
+      pill(devicePill,
+        validated ? `PlayReady device valid · SL ${prStatus.securityLevel}` :
+          failed ? "PlayReady device invalid" : "PlayReady device not validated",
+        validated ? "pill-ok" : failed ? "pill-bad" : "pill-wait");
+      devicePill.title = prStatus.validationError || "Validated by upstream pyplayready Device.load()";
+    }
   } catch {
     pill($("pPlayReady"), "PlayReady service ?", "pill-wait");
   }
@@ -151,7 +161,6 @@ $("btnUseCapture").addEventListener("click", () => {
 // ------------------------------------------------------------- EME capability diagnostics
 const EME_PROBES = [
   { name: "PlayReady", keySystem: "com.microsoft.playready" },
-  { name: "PlayReady recommendation", keySystem: "com.microsoft.playready.recommendation" },
   { name: "Widevine", keySystem: "com.widevine.alpha" },
   { name: "Clear Key (standard EME test)", keySystem: "org.w3.clearkey" },
 ];
