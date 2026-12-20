@@ -880,7 +880,24 @@ async function enablePlayReadyForCurrentVideo() {
   const resumeAt = video.currentTime || 0;
   const resumePlayback = !video.paused;
   video.pause();
-  await playReadyEmeManager.acquire(jobId, video, { licenseUrl: state.playReadyLicenseUrl });
+  const sessionStorageKey = `playReadyPersistentSessions:${jobId}`;
+  const saved = await chrome.storage.local.get(sessionStorageKey);
+  const persistentSessionIds = Array.isArray(saved[sessionStorageKey]) ? saved[sessionStorageKey] : [];
+  await playReadyEmeManager.acquire(jobId, video, {
+    licenseUrl: state.playReadyLicenseUrl,
+    persistentLicense: true,
+    persistentSessionIds,
+    onPersistentSession: async ({ sessionId }) => {
+      const current = await chrome.storage.local.get(sessionStorageKey);
+      const ids = Array.isArray(current[sessionStorageKey]) ? current[sessionStorageKey] : [];
+      if (!ids.includes(sessionId)) await chrome.storage.local.set({ [sessionStorageKey]: [...ids, sessionId] });
+    },
+    onEvent: (event) => {
+      if (event.type === "persistent-session-load-error" || event.type === "persistent-session-missing") {
+        console.warn("PlayReady offline session unavailable", event.type);
+      }
+    },
+  });
   playReadyControllerJob = jobId;
   $("playReadyEme").textContent = "PlayReady active";
   // Re-open the source after MediaKeys are attached so the CDM receives any
