@@ -104,12 +104,15 @@ function safeFileName(name) {
 function publicStatus(record) {
   return {
     installed: true,
+    format: "PRD1",
+    structurallyValidated: true,
+    provisioned: false,
+    provisioningStatus: "not-provisioned",
     name: record.name,
     size: record.size,
     importedAt: record.importedAt,
     meta: record.meta,
     certificateChainBytes: record.certificateChainBytes,
-    privateKeyBytes: record.privateKeyBytes,
   };
 }
 

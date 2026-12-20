@@ -30,12 +30,12 @@ function renderPrdStatus(status) {
     return;
   }
   if (!status || !status.installed) {
-    el.textContent = "No PRD1 file is currently stored.";
+    el.textContent = "Import state: not imported. No PRD1 file is currently stored.";
     return;
   }
   const date = status.importedAt ? new Date(status.importedAt).toLocaleString() : "unknown";
   const size = (status.size / 1024).toFixed(1);
-  el.textContent = `Stored: ${status.name} · ${size} KiB · imported ${date} · certificate section ${status.certificateChainBytes} bytes · private-key section ${status.privateKeyBytes} bytes (not displayed)`;
+  el.textContent = `Import: complete · Structural validation: passed · Provisioning: NOT provisioned · ${status.name} · ${size} KiB · imported ${date} · certificate section ${status.certificateChainBytes} bytes. Private-key material is not exposed to this status UI.`;
 }
 
 async function refreshPrdStatus() {
@@ -43,6 +43,39 @@ async function refreshPrdStatus() {
     renderPrdStatus(await prdMessage("prd:status"));
   } catch (err) {
     $("prdStatus").textContent = `Could not read PRD1 status: ${err.message}`;
+  }
+}
+
+function playReadyMessage(type) {
+  return new Promise((resolve, reject) => {
+    chrome.runtime.sendMessage({ type }, (response) => {
+      const error = chrome.runtime.lastError;
+      if (error) return reject(new Error(error.message));
+      if (!response || !response.ok) return reject(new Error(response?.error || "PlayReady status request failed"));
+      resolve(response.data);
+    });
+  });
+}
+
+function renderPlayReadyStatus(status) {
+  const service = status?.service || {};
+  const manager = status || {};
+  const serviceEl = $("playreadyServiceStatus");
+  const sessionEl = $("playreadySessionStatus");
+
+  serviceEl.textContent = service.available
+    ? `Local service: reachable at ${service.endpoint}. This confirms HTTP health only; it does not confirm a loaded CDM or provisioned device.`
+    : `Local service: unavailable. ${service.error || service.message || "Start the local service and refresh."}`;
+
+  sessionEl.textContent = `Session manager: ${manager.state || "unknown"} · active jobs: ${Array.isArray(manager.activeJobs) ? manager.activeJobs.length : 0} · provisioning: not implemented/configured${manager.error ? ` · error: ${manager.error}` : ""}`;
+}
+
+async function refreshPlayReadyStatus() {
+  try {
+    renderPlayReadyStatus(await playReadyMessage("playready:status"));
+  } catch (err) {
+    $("playreadyServiceStatus").textContent = `Could not read PlayReady status: ${err.message}`;
+    $("playreadySessionStatus").textContent = "Session manager: status unavailable.";
   }
 }
 
@@ -126,6 +159,7 @@ async function testHelper() {
   });
   $("btnTest").addEventListener("click", test);
   $("btnHelper").addEventListener("click", testHelper);
+  $("btnPlayReadyRefresh").addEventListener("click", refreshPlayReadyStatus);
 
   $("btnPrdImport").addEventListener("click", async () => {
     const button = $("btnPrdImport");
@@ -156,6 +190,6 @@ async function testHelper() {
     }
   });
 
-  await refreshPrdStatus();
+  await Promise.all([refreshPrdStatus(), refreshPlayReadyStatus()]);
   await test();
 })();
