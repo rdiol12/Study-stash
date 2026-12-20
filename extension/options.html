@@ -69,6 +69,15 @@
       <p id="prdStatus" class="hint" role="status" aria-live="polite">Checking PRD1 status…</p>
     </section>
 
+    <section id="playreadySection">
+      <label>PlayReady runtime</label>
+      <p class="hint">Service reachability, imported PRD1 validation, and CDM provisioning are separate states.</p>
+      <p id="playreadyServiceStatus" class="hint" role="status" aria-live="polite">Checking local service…</p>
+      <p id="playreadySessionStatus" class="hint">Checking session manager…</p>
+      <button id="btnPlayReadyRefresh" class="secondary" type="button">Refresh PlayReady status</button>
+      <p class="hint">The current localhost endpoint is a health check only. It does not provision the PRD1 file or create a CDM session. Session operations remain disabled until a documented, authorized backend API is configured.</p>
+    </section>
+
     <script type="module" src="options.js"></script>
   </body>
 </html>
