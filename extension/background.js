@@ -21,6 +21,12 @@ import { PlayReadyManager } from "./playready-manager.js";
 
 const playReadyService = createPlayReadyServiceAdapter();
 const playReadyManager = new PlayReadyManager(playReadyService, chrome.storage.local);
+// MV3 workers can restart without a browser onStartup event. Recover on every
+// module evaluation, then gate PlayReady messages on this reconciliation.
+const playReadyRecovery = playReadyManager.recover().catch((err) => {
+  console.warn("PlayReady recovery failed:", err.message || err);
+  return playReadyManager.getStatus();
+});
 import {
   startPracticuJob, listPracticuJobs, cancelPracticuJob, removePracticuJob, clearPracticuJobs,
 } from "./practicu-runner.js";
@@ -236,7 +242,6 @@ function wake() {
   chrome.alarms.create(UPDATE_ALARM, { delayInMinutes: 1, periodInMinutes: 360 });
   // the offscreen worker dies with the extension; revive any unfinished job
   resumeHdJobs().catch(() => {});
-  playReadyManager.recover().catch((err) => console.warn("PlayReady recovery failed:", err.message || err));
 }
 
 chrome.runtime.onInstalled.addListener(wake);
@@ -328,6 +333,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   // PlayReady lifecycle state is separate from the legacy Widevine vv:* path.
   if (msg && typeof msg.type === "string" && msg.type.startsWith("playready:")) {
     (async () => {
+      await playReadyRecovery;
       switch (msg.type) {
         case "playready:status":
           return { ...playReadyManager.getStatus(), service: await playReadyService.checkHealth() };
