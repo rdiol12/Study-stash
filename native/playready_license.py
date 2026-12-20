@@ -92,7 +92,9 @@ def main():
                 session_id, pssh.wrm_headers[0],
                 rev_lists=RevocationList.SupportedListIds,
             )
-            response = requests.post(
+            http = requests.Session()
+            http.trust_env = False  # do not inherit proxy settings for credential-bearing license traffic
+            response = http.post(
                 license_url,
                 headers=headers,
                 data=challenge,
@@ -100,22 +102,26 @@ def main():
                 allow_redirects=False,
                 stream=True,
             )
-            if response.is_redirect or response.is_permanent_redirect:
-                raise ValueError("License server redirects are not followed")
-            response.raise_for_status()
-            body = response.raw.read(MAX_LICENSE_BYTES + 1, decode_content=True)
-            if len(body) > MAX_LICENSE_BYTES:
-                raise ValueError("License response exceeds the 2 MiB limit")
-            if not body:
-                raise ValueError("License server returned an empty response")
-            cdm.parse_license(session_id, body.decode("utf-8"))
-            keys = [
-                {"kid": key.key_id.hex().lower(), "key": key.key.hex().lower()}
-                for key in cdm.get_keys(session_id)
-            ]
-            if not keys:
-                raise ValueError("License response contained no content keys")
-            print(json.dumps({"ok": True, "keys": keys}))
+            try:
+                if response.is_redirect or response.is_permanent_redirect:
+                    raise ValueError("License server redirects are not followed")
+                response.raise_for_status()
+                body = response.raw.read(MAX_LICENSE_BYTES + 1, decode_content=True)
+                if len(body) > MAX_LICENSE_BYTES:
+                    raise ValueError("License response exceeds the 2 MiB limit")
+                if not body:
+                    raise ValueError("License server returned an empty response")
+                cdm.parse_license(session_id, body.decode("utf-8-sig"))
+                keys = [
+                    {"kid": key.key_id.hex().lower(), "key": key.key.hex().lower()}
+                    for key in cdm.get_keys(session_id)
+                ]
+                if not keys:
+                    raise ValueError("License response contained no content keys")
+                print(json.dumps({"ok": True, "keys": keys}))
+            finally:
+                response.close()
+                http.close()
         finally:
             cdm.close(session_id)
     except SystemExit:
