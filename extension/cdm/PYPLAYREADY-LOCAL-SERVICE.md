@@ -34,6 +34,8 @@ configuration file; do not commit, upload, log, or share that file.
 LicenseHost is an exact hostname allowlist, not a URL or wildcard. Add every
 license-server hostname used by your own service. The one-shot license adapter
 rejects HTTP, redirects, non-allowlisted hosts, and non-public DNS answers.
+To change the allowlist after installation, stop the local service and run the
+Install command again with the updated LicenseHost values.
 
 ## Status and stop
 
