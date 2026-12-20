@@ -149,10 +149,11 @@ $("btnUseCapture").addEventListener("click", () => {
 });
 
 // ------------------------------------------------------------- local PlayReady test-file inspection
-function findPsshBoxes(buffer) {
+function findPlayReadyPsshBoxes(buffer) {
   const view = new DataView(buffer);
-  const ids = new Set();
+  const boxes = [];
   const containers = new Set(["moov", "trak", "mdia", "minf", "stbl", "sinf", "schi", "moof", "traf", "mvex", "edts"]);
+  const systemId = "9a04f07998404286ab92e65be0885f95";
   function scan(start, end, depth = 0) {
     if (depth > 12) return;
     let offset = start;
@@ -162,63 +163,61 @@ function findPsshBoxes(buffer) {
       let header = 8;
       if (size === 1) {
         if (offset + 16 > end) break;
-        const high = view.getUint32(offset + 8);
-        const low = view.getUint32(offset + 12);
-        const large = high * 4294967296 + low;
-        if (!Number.isSafeInteger(large)) break;
-        size = large;
-        header = 16;
-      } else if (size === 0) {
-        size = end - offset;
-      }
+        size = view.getUint32(offset + 8) * 4294967296 + view.getUint32(offset + 12); header = 16;
+        if (!Number.isSafeInteger(size)) break;
+      } else if (size === 0) size = end - offset;
       if (size < header || offset + size > end) break;
-      if (type === "pssh" && size >= header + 20) {
-        const p = offset + header + 4; // FullBox version/flags precede SystemID.
-        const hex = [];
-        for (let i = 0; i < 16; i++) hex.push(view.getUint8(p + i).toString(16).padStart(2, "0"));
-        ids.add(hex.join(""));
-      } else if (containers.has(type)) {
-        scan(offset + header, offset + size, depth + 1);
-      }
+      if (type === "pssh" && size >= header + 24) {
+        const p = offset + header + 4;
+        let id = "";
+        for (let i = 0; i < 16; i++) id += view.getUint8(p + i).toString(16).padStart(2, "0");
+        if (id === systemId) {
+          const bytes = new Uint8Array(buffer, offset, size);
+          let binary = "";
+          for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+          boxes.push(btoa(binary));
+        }
+      } else if (containers.has(type)) scan(offset + header, offset + size, depth + 1);
       offset += size;
     }
   }
   scan(0, buffer.byteLength);
-  return [...ids];
+  return boxes;
 }
 
+let selectedPlayReadyPssh = "";
 $("playReadyTestFile").addEventListener("change", async (event) => {
   const file = event.target.files && event.target.files[0];
   if (!file) return;
   const status = $("playReadyTestStatus");
-  const video = $("playReadyTestVideo");
-  status.textContent = `Inspecting ${file.name} (${(file.size / 1048576).toFixed(1)} MiB)…`;
+  $("btnPlayReadyTest").disabled = true;
+  selectedPlayReadyPssh = "";
+  status.textContent = "Inspecting " + file.name + " (" + (file.size / 1048576).toFixed(1) + " MiB)…";
   try {
-    const bytes = await file.arrayBuffer();
-    const pssh = findPsshBoxes(bytes);
-    const playReadyId = "9a04f079-9840-4286-ab92-e65be0885f95";
-    const hasPlayReady = pssh.some((id) => id.replace(/-/g, "") === playReadyId.replace(/-/g, ""));
-    let eme = "not checked";
-    if (navigator.requestMediaKeySystemAccess) {
-      try {
-        await navigator.requestMediaKeySystemAccess("com.microsoft.playready", [{
-          initDataTypes: ["cenc"],
-          videoCapabilities: [{ contentType: 'video/mp4; codecs="avc1.640028"', robustness: "" }]
-        }]);
-        eme = "browser reports PlayReady EME support";
-      } catch {
-        eme = "PlayReady EME is not available in this browser";
-      }
-    } else {
-      eme = "Encrypted Media Extensions API unavailable";
-    }
-    status.textContent = `File: ${file.name} · ${(file.size / 1048576).toFixed(1)} MiB · PSSH boxes: ${pssh.length} · PlayReady PSSH: ${hasPlayReady ? "found" : "not found"} · ${eme}. This is metadata inspection only.`;
+    const boxes = findPlayReadyPsshBoxes(await file.arrayBuffer());
+    if (!boxes.length) throw new Error("No PlayReady PSSH box was found in this MP4.");
+    selectedPlayReadyPssh = boxes[0];
+    status.textContent = "File: " + file.name + " · PlayReady PSSH found (" + boxes.length + " box(es)). Ready to test Microsoft’s license endpoint.";
+    $("btnPlayReadyTest").disabled = false;
     if (testVideoObjectUrl) URL.revokeObjectURL(testVideoObjectUrl);
     testVideoObjectUrl = URL.createObjectURL(file);
-    video.src = testVideoObjectUrl;
-    video.style.display = "block";
+    $("playReadyTestVideo").src = testVideoObjectUrl;
+    $("playReadyTestVideo").style.display = "block";
+  } catch (err) { status.textContent = "Could not inspect this file: " + err.message; }
+});
+
+$("btnPlayReadyTest").addEventListener("click", async () => {
+  if (!selectedPlayReadyPssh) return;
+  const button = $("btnPlayReadyTest");
+  const status = $("playReadyTestStatus");
+  button.disabled = true;
+  status.textContent = "Sending PlayReady challenge to Microsoft’s official test license server…";
+  try {
+    const result = await vv("vv:playready-test-license", { pssh: selectedPlayReadyPssh });
+    status.textContent = "Microsoft test license accepted. pyplayready returned " + result.keyCount + " key record(s); keys were discarded and not shown or saved.";
   } catch (err) {
-    status.textContent = `Could not inspect this file: ${err.message}`;
+    status.textContent = "Microsoft test license failed: " + err.message;
+    button.disabled = false;
   }
 });
 
