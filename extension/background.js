@@ -299,7 +299,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     (async () => {
       switch (msg.type) {
         case "prd:status": return getPrdStatus();
-        case "prd:import": return importPrdFile(msg.base64, msg.name);
+        case "prd:import": {
+          if (typeof msg.base64 !== "string" || !msg.base64.length) {
+            throw new Error("PRD1 import requires base64 file data");
+          }
+          // Enforce the transport limit before decoding or allocating memory.
+          if (msg.base64.length > Math.ceil((2 * 1024 * 1024) / 3) * 4 + 4) {
+            throw new Error("PRD1 file exceeds the 2 MiB limit");
+          }
+          if (msg.name != null && typeof msg.name !== "string") {
+            throw new Error("PRD1 filename must be text");
+          }
+          return importPrdFile(msg.base64, msg.name);
+        }
         case "prd:clear": return clearPrd();
         default: throw new Error(`unknown PRD op: ${msg.type}`);
       }
