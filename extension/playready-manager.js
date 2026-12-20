@@ -164,18 +164,22 @@ export class PlayReadyManager {
       this.sessionId = null;
       this.jobs.clear();
       this.state = PlayReadyState.INACTIVE;
+      this.lastError = null;
       return this.getStatus();
     }
+
     try {
       const status = await this.service.getSessionStatus(saved.sessionId);
       if (status && status.active) {
         this.sessionId = saved.sessionId;
         this.jobs = new Set(Array.isArray(saved.jobs) ? saved.jobs : []);
         this.state = PlayReadyState.ACTIVE;
+        this.lastError = null;
       } else {
         this.sessionId = null;
         this.jobs.clear();
         this.state = PlayReadyState.INACTIVE;
+        this.lastError = null;
         await this._saveOwner();
       }
     } catch (err) {
@@ -185,6 +189,7 @@ export class PlayReadyManager {
       this.jobs = new Set(Array.isArray(saved.jobs) ? saved.jobs : []);
       this.state = PlayReadyState.ERROR;
       this.lastError = err && err.message ? err.message : String(err);
+    }
     return this.getStatus();
   }
 
