@@ -1,7 +1,7 @@
 import { api, getSettings, getPrefs, queueAuto, setCourseRoot, parseCourseUrl, getBearer, exportCookiesTxt } from "./common.js";
 import { findCourse, fetchCurriculum, buildPlan, freshLicenseToken } from "./udemy-api.js";
 import { installNameGuard } from "./name-guard.js";
-import { nativeExists, nativeUpdateCheck, nativeUpdateApply } from "./native.js";
+import { nativeExists, nativeUpdateCheck, nativeUpdateApply, nativePlayReadyStart } from "./native.js";
 import { setConcurrency } from "./gate.js";
 
 // exactly one listener is allowed across ALL extension contexts, and download
@@ -240,6 +240,9 @@ async function applyUpdate() {
 function wake() {
   schedule();
   chrome.alarms.create(UPDATE_ALARM, { delayInMinutes: 1, periodInMinutes: 360 });
+  // Start the per-user PlayReady service after browser startup if it was installed.
+  // Missing setup is expected on a fresh install and must not block other features.
+  nativePlayReadyStart().catch(() => {});
   // the offscreen worker dies with the extension; revive any unfinished job
   resumeHdJobs().catch(() => {});
 }
