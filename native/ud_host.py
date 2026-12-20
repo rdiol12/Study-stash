@@ -287,7 +287,7 @@ def op_playready_install(msg):
         raise RuntimeError("LOCALAPPDATA is unavailable")
     name = msg.get("name")
     encoded = msg.get("prdBase64")
-    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}\\.prd", name, re.IGNORECASE):
+    if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,96}\.prd", name, re.IGNORECASE):
         raise ValueError("Choose a valid .prd filename")
     if not isinstance(encoded, str) or len(encoded) > 700 * 1024:
         raise ValueError("PRD payload is missing or exceeds the 512 KiB setup limit")
@@ -295,7 +295,7 @@ def op_playready_install(msg):
         device_bytes = base64.b64decode(encoded, validate=True)
     except Exception:
         raise ValueError("PRD payload is not valid base64")
-    if len(device_bytes) < 4 or len(device_bytes) > 512 * 1024 or device_bytes[:4] != b"PRD\\x03":
+    if len(device_bytes) < 4 or len(device_bytes) > 512 * 1024 or device_bytes[:4] != bytes((0x50, 0x52, 0x44, 0x03)):
         raise ValueError("Selected file is not a supported pyplayready PRD v3 device file")
 
     app_root = os.path.join(root, "StudyStash", "PlayReady")
