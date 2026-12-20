@@ -125,13 +125,14 @@ async function importPrdSelection() {
   if (isPyPlayReadyV3) {
     await importPyPlayReadyPrd(buffer, file.name);
     $("prdFile").value = "";
-    return;
+    return "pyplayready-prd";
   }
 
   if (file.size > 2 * 1024 * 1024) throw new Error("Custom PRD1 file exceeds the 2 MiB limit.");
   const base64 = bytesToBase64(buffer);
   await prdMessage("prd:import", { base64, name: file.name });
   $("prdFile").value = "";
+  return "custom-prd1";
 }
 
 
@@ -210,8 +211,13 @@ async function testHelper() {
     const button = $("btnPrdImport");
     button.disabled = true;
     try {
-      await importPrdSelection();
-      setBanner("PRD1 file imported and structurally validated.", "info");
+      const importedFormat = await importPrdSelection();
+      setBanner(
+        importedFormat === "pyplayready-prd"
+          ? "pyplayready PRD v3 signature recognized. Only identification metadata was saved; credentials were not stored and the file was not provisioned."
+          : "Custom PRD1 file imported and structurally validated.",
+        "info"
+      );
     } catch (err) {
       setBanner(err.message || String(err));
     } finally {
@@ -221,7 +227,7 @@ async function testHelper() {
   });
 
   $("btnPrdClear").addEventListener("click", async () => {
-    if (!confirm("Clear the stored PRD1 file?")) return;
+    if (!confirm("Clear stored PRD1 data and pyplayready device-file identification metadata?")) return;
     const button = $("btnPrdClear");
     button.disabled = true;
     try {
