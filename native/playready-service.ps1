@@ -3,6 +3,7 @@ param(
     [ValidateSet("Install", "Status", "Stop")]
     [string]$Action = "Install",
     [string]$DevicePath,
+    [string[]]$LicenseHost = @(),
     [ValidateRange(1024, 65535)]
     [int]$Port = 7723
 )
@@ -136,7 +137,76 @@ users:
       - '$deviceName'
 "@
 [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
-$clientConfig = [ordered]@{ device = $deviceName; secret = $secret } | ConvertTo-Json -Compress
+$licenseHosts = @($LicenseHost | ForEach-Object { $_.Trim().ToLowerInvariant().TrimEnd('.') } | Where-Object { $_ })
+foreach ($hostName in $licenseHosts) {
+    if ($hostName -notmatch '^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?
+[IO.File]::WriteAllText($clientConfigPath, $clientConfig, [Text.UTF8Encoding]::new($false))
+
+# Restrict the secret-bearing files and device copy to this Windows account.
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+foreach ($privatePath in @($configPath, $clientConfigPath, $deviceTarget)) {
+    & icacls.exe $privatePath /inheritance:r /grant:r "${identity}:(F)" "SYSTEM:(F)" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not secure permissions on $privatePath" }
+}
+
+if (-not (Test-Path -LiteralPath $cli)) {
+    throw "pyplayready CLI was not installed at the expected path: $cli"
+}
+
+$arguments = 'serve "' + $configPath + '" -h 127.0.0.1 -p ' + $Port
+$startParams = @{
+    FilePath = $cli
+    ArgumentList = $arguments
+    WorkingDirectory = $root
+    RedirectStandardOutput = $stdoutPath
+    RedirectStandardError = $stderrPath
+    WindowStyle = "Hidden"
+    PassThru = $true
+}
+$process = Start-Process @startParams
+$pidRecord = [ordered]@{
+    pid = $process.Id
+    startTimeUtcTicks = $process.StartTime.ToUniversalTime().Ticks
+}
+[IO.File]::WriteAllText($pidPath, ($pidRecord | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
+
+$ready = $false
+for ($attempt = 0; $attempt -lt 20; $attempt++) {
+    Start-Sleep -Milliseconds 500
+    if ($process.HasExited) { break }
+    if (Test-Service) {
+        $ready = $true
+        break
+    }
+}
+
+if (-not $ready) {
+    if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $pidPath -Force -ErrorAction SilentlyContinue
+    $details = ""
+    if (Test-Path -LiteralPath $stderrPath) {
+        $details = Get-Content -LiteralPath $stderrPath -Tail 20 | Out-String
+    }
+    throw "pyplayready did not become healthy at $baseUrl. Check $stderrPath. $details"
+}
+
+Write-Host "pyplayready is running at $baseUrl" -ForegroundColor Green
+Write-Host "Device name: $deviceName"
+Write-Host "Device copy: $deviceTarget"
+Write-Host "Configuration: $configPath"
+Write-Host "Logs: $stdoutPath and $stderrPath"
+Write-Host "The generated API secret is stored in serve.yml and was not printed."
+Write-Host "This setup binds only to 127.0.0.1. Do not expose this service to your LAN or the Internet."
+ -or $hostName.Contains('..')) {
+        throw "Invalid license host allowlist entry: $hostName"
+    }
+}
+$clientConfig = [ordered]@{
+    device = $deviceName
+    secret = $secret
+    device_path = $deviceTarget
+    license_hosts = $licenseHosts
+} | ConvertTo-Json -Compress
 [IO.File]::WriteAllText($clientConfigPath, $clientConfig, [Text.UTF8Encoding]::new($false))
 
 # Restrict the secret-bearing files and device copy to this Windows account.
