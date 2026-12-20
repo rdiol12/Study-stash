@@ -44,10 +44,17 @@ async function refreshStatus() {
   }
   try {
     const cdm = await vv("vv:cdm-status");
-    pill($("pCdm"), cdm.available ? `CDM ×${cdm.count}` : "no CDM",
+    pill($("pCdm"), cdm.available ? `Widevine CDM ×${cdm.count}` : "no Widevine CDM",
          cdm.available ? "pill-ok" : "pill-wait");
   } catch {
-    pill($("pCdm"), "CDM ?", "pill-wait");
+    pill($("pCdm"), "Widevine ?", "pill-wait");
+  }
+  try {
+    const pr = await vv("vv:playready-status");
+    pill($("pPlayReady"), pr.available ? "PlayReady service online" : "PlayReady service offline",
+      pr.available ? "pill-ok" : "pill-wait");
+  } catch {
+    pill($("pPlayReady"), "PlayReady service ?", "pill-wait");
   }
 }
 

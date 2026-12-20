@@ -15,6 +15,8 @@ import {
 } from "./local-runner.js";
 import * as vv from "./keyframe.js";
 import { initSniffer, streamForTab, hasStream, hlsForTab } from "./sniffer.js";
+import { importPrdFile, getPrdStatus, clearPrd } from "./prd-store.js";
+import { playReadyServiceStatus } from "./playready-service.js";
 import {
   startPracticuJob, listPracticuJobs, cancelPracticuJob, removePracticuJob, clearPracticuJobs,
 } from "./practicu-runner.js";
@@ -291,6 +293,31 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
         reply({ summary });
       })
       .catch(() => reply({ summary: null }));
+    return true;
+  }
+  // PRD1 file management. This route validates and stores the container only.
+  if (msg && typeof msg.type === "string" && msg.type.startsWith("prd:")) {
+    (async () => {
+      switch (msg.type) {
+        case "prd:status": return getPrdStatus();
+        case "prd:import": {
+          if (typeof msg.base64 !== "string" || !msg.base64.length) {
+            throw new Error("PRD1 import requires base64 file data");
+          }
+          // Enforce the transport limit before decoding or allocating memory.
+          if (msg.base64.length > Math.ceil((2 * 1024 * 1024) / 3) * 4 + 4) {
+            throw new Error("PRD1 file exceeds the 2 MiB limit");
+          }
+          if (msg.name != null && typeof msg.name !== "string") {
+            throw new Error("PRD1 filename must be text");
+          }
+          return importPrdFile(msg.base64, msg.name);
+        }
+        case "prd:clear": return clearPrd();
+        default: throw new Error(`unknown PRD op: ${msg.type}`);
+      }
+    })().then((data) => reply({ ok: true, data }))
+      .catch((err) => reply({ ok: false, error: err.message || String(err) }));
     return true;
   }
   // Keyframe bridge ops, called by the popup/options pages. One async router;
@@ -618,6 +645,7 @@ async function handleVv(msg, sender) {
     case "vv:engine-install": return vv.Keyframe.engineInstall();
     case "vv:engine-update":  return vv.Keyframe.engineUpdate();
     case "vv:cdm-status":     return vv.Keyframe.cdmStatus();
+    case "vv:playready-status": return playReadyServiceStatus();
     case "vv:cdm-validate":   return vv.Keyframe.cdmValidate();
     case "vv:set-wvd":        return vv.Keyframe.setWvd(msg.b64, msg.name);
     case "vv:submit": {
