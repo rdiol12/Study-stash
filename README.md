@@ -3,6 +3,10 @@
 
 <img src="docs/assets/study-stash-banner.svg" alt="Study Stash — Your learning library, organized" width="100%">
 
+<a href="https://www.buymeacoffee.com/rdiol12" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="60" width="217"></a>
+
+*If my work helped you, a coffee keeps the next project coming.*
+
 [![License](https://img.shields.io/github/license/rdiol12/Study-stash?style=flat-square)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/rdiol12/Study-stash?style=flat-square)](https://github.com/rdiol12/Study-stash/commits/master)
 [![Issues](https://img.shields.io/github/issues/rdiol12/Study-stash?style=flat-square)](https://github.com/rdiol12/Study-stash/issues)
