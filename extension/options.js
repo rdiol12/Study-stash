@@ -242,13 +242,37 @@ async function testHelper() {
     const button = $("btnPlayReadyInstall");
     button.disabled = true;
     button.textContent = "Installing…";
-    setBanner("Installing Python if needed, creating the isolated environment, installing pyplayready, securing your PRD, and starting the local service. This can take several minutes.", "info");
+    const logEl = $("playreadyInstallLog");
+    const startedAt = Date.now();
+    const phases = [
+      "Validating selected PRD and license-host settings",
+      "Sending PRD to the local Native Messaging host",
+      "Checking / installing Python and creating the virtual environment",
+      "Installing pyplayready and aiohttp",
+      "Securing the local device file and configuration",
+      "Starting the local service and waiting for its health check"
+    ];
+    let phaseIndex = 0;
+    if (logEl) logEl.textContent = "[" + new Date().toLocaleTimeString() + "] Installation started. Detailed installer output will appear here if the host returns it.";
+    setBanner(phases[0] + " · 0s elapsed. Do not close this settings page.", "info");
+    const progressTimer = setInterval(() => {
+      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+      if (elapsed > 20 && phaseIndex < 1) phaseIndex = 1;
+      if (elapsed > 35 && phaseIndex < 2) phaseIndex = 2;
+      if (elapsed > 90 && phaseIndex < 3) phaseIndex = 3;
+      if (elapsed > 180 && phaseIndex < 4) phaseIndex = 4;
+      if (elapsed > 300 && phaseIndex < 5) phaseIndex = 5;
+      setBanner(phases[phaseIndex] + " · " + elapsed + "s elapsed. Waiting for the local installer…", "info");
+    }, 1000);
     try {
       const result = await installPlayReadySelection();
       setBanner(result.message || "pyplayready installed and started.", "info");
     } catch (err) {
-      setBanner(err.message || String(err));
+      const detail = err.message || String(err);
+      if (logEl) logEl.textContent += "\n[" + new Date().toLocaleTimeString() + "] FAILED\n" + detail;
+      setBanner("PlayReady installation failed: " + detail, "error");
     } finally {
+      clearInterval(progressTimer);
       button.disabled = false;
       button.textContent = "Install / Start pyplayready";
       await Promise.all([refreshPrdStatus(), refreshPlayReadyStatus()]);
