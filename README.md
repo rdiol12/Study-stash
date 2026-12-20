@@ -9,6 +9,10 @@
 
 **A personal toolkit for collecting, organizing, and keeping course materials available for study.**
 
+<img src="https://upload.wikimedia.org/wikipedia/commons/e/e6/%22Work_in_progress%22%2C_animated.gif" alt="Animated work in progress indicator" width="260">
+
+<sub>Development is ongoing · Animation: Mattes, public domain (Wikimedia Commons).</sub>
+
 </div>
 
 ---
