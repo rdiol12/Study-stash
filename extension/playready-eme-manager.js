@@ -7,9 +7,13 @@
 import { attachPlayReadyEme } from "./playready-eme.js";
 
 export class PlayReadyEmeManager {
-  constructor({ attach = attachPlayReadyEme } = {}) {
+  constructor({ attach = attachPlayReadyEme, sessionStore = null } = {}) {
     if (typeof attach !== "function") throw new TypeError("attach must be a function");
+    if (sessionStore != null && (typeof sessionStore.list !== "function" || typeof sessionStore.save !== "function")) {
+      throw new TypeError("sessionStore must provide list/save methods");
+    }
     this.attach = attach;
+    this.sessionStore = sessionStore;
     this.controllers = new Map();
     this.pending = new Map();
     this.closing = false;
@@ -24,7 +28,20 @@ export class PlayReadyEmeManager {
     const task = (async () => {
       let controller;
       try {
-        controller = await this.attach(video, options);
+        let attachOptions = options;
+        if (options.persistentLicense && options.mediaId && this.sessionStore) {
+          const saved = await this.sessionStore.list(options.mediaId);
+          const onPersistentSession = options.onPersistentSession;
+          attachOptions = {
+            ...options,
+            persistentSessionIds: saved.map((record) => record.sessionId),
+            onPersistentSession: async (record) => {
+              await this.sessionStore.save(options.mediaId, record);
+              if (typeof onPersistentSession === "function") await onPersistentSession(record);
+            },
+          };
+        }
+        controller = await this.attach(video, attachOptions);
         if (!controller || typeof controller.close !== "function") throw new Error("EME adapter returned an invalid controller");
         if (this.closing) { await controller.close(); throw new Error("PlayReady EME manager shut down during acquisition"); }
         this.controllers.set(jobId, controller);
