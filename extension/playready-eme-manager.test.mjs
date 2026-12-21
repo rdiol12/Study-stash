@@ -44,3 +44,33 @@ test("release retains a controller when close fails, allowing retry", async () =
   assert.deepEqual(manager.getStatus().activeJobs, ["job"]);
   await manager.release("job"); assert.deepEqual(manager.getStatus().activeJobs, []);
 });
+
+
+test("loads and saves per-media persistent session identifiers through the store", async () => {
+  const calls = [];
+  const records = new Map([["asset-1", [{ sessionId: "saved-session", expiration: null }]]]);
+  const sessionStore = {
+    async list(mediaId) { calls.push(["list", mediaId]); return records.get(mediaId) || []; },
+    async save(mediaId, record) { calls.push(["save", mediaId, record.sessionId]); records.set(mediaId, [record]); },
+  };
+  let attachedOptions;
+  const manager = new PlayReadyEmeManager({
+    sessionStore,
+    attach: async (_video, options) => {
+      attachedOptions = options;
+      return { close: async () => {} };
+    },
+  });
+  await manager.acquire("job", {}, {
+    persistentLicense: true,
+    mediaId: "asset-1",
+    onPersistentSession: async () => calls.push(["caller-callback"]),
+  });
+  assert.deepEqual(attachedOptions.persistentSessionIds, ["saved-session"]);
+  await attachedOptions.onPersistentSession({ sessionId: "new-session", expiration: null });
+  assert.deepEqual(calls, [
+    ["list", "asset-1"],
+    ["save", "asset-1", "new-session"],
+    ["caller-callback"],
+  ]);
+});
