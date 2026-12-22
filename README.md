@@ -1,15 +1,5 @@
 <div align="center">
 
-<img src="docs/assets/study-stash-banner.svg" alt="Study Stash" width="100%">
-
-<br>
-
-[![License](https://img.shields.io/github/license/rdiol12/Study-stash?style=for-the-badge&color=blue)](LICENSE)
-[![Last Commit](https://img.shields.io/github/last-commit/rdiol12/Study-stash?style=for-the-badge&color=green)](https://github.com/rdiol12/Study-stash/commits/master)
-[![Issues](https://img.shields.io/github/issues/rdiol12/Study-stash?style=for-the-badge&color=orange)](https://github.com/rdiol12/Study-stash/issues)
-[![Stars](https://img.shields.io/github/stars/rdiol12/Study-stash?style=for-the-badge&color=yellow)](https://github.com/rdiol12/Study-stash/stargazers)
-
-<br>
 
 <a href="https://www.buymeacoffee.com/rdiol12" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="60" width="217"></a>
 
