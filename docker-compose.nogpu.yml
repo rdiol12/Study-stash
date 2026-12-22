@@ -2,7 +2,7 @@
 # reservation when no NVIDIA runtime is available.
 #   docker compose -f docker-compose.server.yml -f docker-compose.nogpu.yml up -d
 services:
-  udemy-downloader-api:
+  course-downloader-api:
     deploy:
       resources:
         reservations:

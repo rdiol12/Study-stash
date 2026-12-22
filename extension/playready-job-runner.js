@@ -1,7 +1,7 @@
 // PlayReady job lifecycle orchestration only.
 // The callback must be supplied by a separately reviewed, authorized playback
 // integration. This module does not fetch manifests, request licenses, handle
-// device credentials, decrypt media, or alter the Widevine / Practicu paths.
+// device credentials, decrypt media, or alter the Widevine / Course paths.
 
 export function createPlayReadyJobRunner({ playReadyManager, getPrdStatus }) {
   if (!playReadyManager || typeof playReadyManager.acquire !== "function" ||

@@ -2,7 +2,7 @@
 //
 // Every folder inside a library root is a course (subfolders = sections, media
 // files = lectures), and a loose video or audio file is a one-item course. A
-// Udemy download keeps its saved manifest (titles, quizzes, DRM flags), but each
+// Course download keeps its saved manifest (titles, quizzes, DRM flags), but each
 // lecture is matched to its file on disk by number + title, so renames such as
 // "001. Intro" -> "1. Intro" or a moved course folder don't break playback.
 //
@@ -171,7 +171,7 @@ export function buildFolderCourse({ id, title, root, files }) {
   return { id, title, root, source: "folder", sections, single: playable.length === 1 && sections.length === 1 };
 }
 
-/** A saved Udemy manifest, re-pointed at the files really on disk. Lectures
+/** A saved Course manifest, re-pointed at the files really on disk. Lectures
  *  with no file are kept but flagged `missing` so the sidebar can say so. */
 export function resolveManifest(course, root, files) {
   const idx = indexFiles(files);

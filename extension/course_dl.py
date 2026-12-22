@@ -1,11 +1,11 @@
-"""Standalone PracticU lecture downloader (optional; the extension does not need it).
+"""Standalone Course lecture downloader (optional; the extension does not need it).
 
 Use it when the in-browser path cannot fetch a stream, e.g. the server insists
 on headers the browser will not let an extension send. Copy the .m3u8 (or .mp4)
 URL of a lecture you have access to, then:
 
-    python practicu_dl.py "<stream url>" -o "Lecture 01.mp4"
-    python practicu_dl.py "<stream url>" -o out.mp4 --cookies "ASP.NET_SessionId=...; other=..."
+    python course_dl.py "<stream url>" -o "Lecture 01.mp4"
+    python course_dl.py "<stream url>" -o out.mp4 --cookies "ASP.NET_SessionId=...; other=..."
 
 HLS is remuxed (not re-encoded) to MP4 with ffmpeg, which must be on PATH.
 """
@@ -18,7 +18,7 @@ import subprocess
 import sys
 import urllib.parse
 
-DEFAULT_REFERER = "https://www.practicu.com/Home/WowzaPlayer?langID=he"
+DEFAULT_REFERER = "https://www.courseplatform.com/Home/WowzaPlayer?langID=he"
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
@@ -26,7 +26,7 @@ USER_AGENT = (
 
 
 def sanitize_filename(name: str) -> str:
-    return re.sub(r'[\\/:*?"<>|]+', "_", name).strip() or "practicu_video"
+    return re.sub(r'[\\/:*?"<>|]+', "_", name).strip() or "course_video"
 
 
 def parse_cookies(raw: str | None) -> dict:
@@ -39,7 +39,7 @@ def parse_cookies(raw: str | None) -> dict:
     return out
 
 
-def download_practicu(
+def download_course(
     stream_url: str,
     out_path: str,
     referer: str = DEFAULT_REFERER,
@@ -89,9 +89,9 @@ def download_practicu(
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Download a PracticU lecture stream to MP4.")
+    ap = argparse.ArgumentParser(description="Download a Course lecture stream to MP4.")
     ap.add_argument("url", help="the lecture's .m3u8 (or direct .mp4) URL")
-    ap.add_argument("-o", "--out", default="practicu_video.mp4", help="output file")
+    ap.add_argument("-o", "--out", default="course_video.mp4", help="output file")
     ap.add_argument("--referer", default=DEFAULT_REFERER)
     ap.add_argument("--cookies", default="", help='session cookies, "name=value; name2=value2"')
     args = ap.parse_args()
@@ -99,7 +99,7 @@ def main() -> int:
     folder, name = os.path.split(args.out)
     out = os.path.join(folder, sanitize_filename(name))
     try:
-        ok = download_practicu(args.url, out, args.referer, parse_cookies(args.cookies))
+        ok = download_course(args.url, out, args.referer, parse_cookies(args.cookies))
     except Exception as exc:  # surface one clear line instead of a traceback
         print(f"error: {exc}", file=sys.stderr)
         return 1

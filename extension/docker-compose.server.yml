@@ -1,11 +1,11 @@
 services:
-  udemy-downloader-api:
-    container_name: udemy-downloader-api
+  course-downloader-api:
+    container_name: course-downloader-api
     build:
       context: .
       dockerfile: Dockerfile.server
     restart: unless-stopped
-    # localhost only: this service holds your Udemy bearer token
+    # localhost only: this service holds your Course bearer token
     ports:
       - "127.0.0.1:8787:8787"
     environment:

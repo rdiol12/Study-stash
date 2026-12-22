@@ -1,5 +1,5 @@
-// Injected on practicu.com. Adds a "Download lecture" bar to the lecture player
-// (/Home/WowzaPlayer, or any PracticU frame that holds a <video>).
+// Injected on courseplatform.com. Adds a "Download lecture" bar to the lecture player
+// (/Home/WowzaPlayer, or any Course frame that holds a <video>).
 //
 // Stream detection is NOT done here: a content script lives in an isolated
 // world, so patching fetch/XHR from it would never see the player's requests.
@@ -8,9 +8,9 @@
 // fallback URL for a direct <video src>, and the button.
 
 (() => {
-  if (!/(^|\.)practicu\.com$/i.test(location.hostname)) return;
-  if (window.__practicuBridge) return;
-  window.__practicuBridge = true;
+  if (!/(^|\.)course\.com$/i.test(location.hostname)) return;
+  if (window.__courseBridge) return;
+  window.__courseBridge = true;
 
   const isPlayerPage = () => location.pathname.toLowerCase().includes("/home/wowzaplayer");
   const STREAM_RE = /\.(m3u8|mp4)(\?|$)/i;
@@ -29,7 +29,7 @@
   }
 
   function guessTitle() {
-    const generic = /^(practicu|wowza\s*player|player|video)?$/i;
+    const generic = /^(course|wowza\s*player|player|video)?$/i;
     const cands = [];
     try { cands.push(window.top.document.title); } catch { /* cross-origin parent */ }
     cands.push(document.title);
@@ -37,7 +37,7 @@
       const t = String(c || "").replace(/\s+/g, " ").trim();
       if (t && !generic.test(t)) return t;
     }
-    return "PracticU Lecture";
+    return "Course Lecture";
   }
 
   let mounted = false;
@@ -46,7 +46,7 @@
     mounted = true;
 
     const host = document.createElement("div");
-    host.id = "practicu-bridge-root";
+    host.id = "course-bridge-root";
     const shadow = host.attachShadow({ mode: "open" });
     shadow.innerHTML = `
       <style>
@@ -118,7 +118,7 @@
       if (!titleDirty) { const t = guessTitle(); if (titleEl.value !== t) titleEl.value = t; }
       let res;
       try {
-        res = await chrome.runtime.sendMessage({ type: "practicu:status" });
+        res = await chrome.runtime.sendMessage({ type: "course:status" });
       } catch (err) {
         if (/context invalidated/i.test(String(err && err.message))) {
           show("The extension was reloaded — refresh this page.", "err"); stop(); return false;
@@ -156,7 +156,7 @@
       show(note.text, "");
       try {
         const res = await chrome.runtime.sendMessage({
-          type: "practicu:grab",
+          type: "course:grab",
           title: titleEl.value.trim() || guessTitle(),
           pageUrl: location.href,
           streamUrl: domStreamUrl(),
@@ -184,6 +184,6 @@
   let closed = false;
   const wanted = () => isPlayerPage() || !!document.querySelector("video");
   if (wanted()) mount();
-  // the player (or its <video>) can appear after load on other PracticU pages
+  // the player (or its <video>) can appear after load on other Course pages
   setInterval(() => { if (!mounted && !closed && wanted()) mount(); }, 2000);
 })();

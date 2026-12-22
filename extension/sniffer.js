@@ -104,7 +104,7 @@ export async function streamForTab(tabId) {
   return pack(s.manifests[s.manifests.length - 1], s.licenses[s.licenses.length - 1] || null);
 }
 
-/** Best plain-HLS playlist seen on a tab, for sites without DRM (PracticU).
+/** Best plain-HLS playlist seen on a tab, for sites without DRM (Course).
  *  Players request the master playlist and then keep re-requesting the media
  *  ("chunklist") playlist, so the newest entry is usually the chunklist; prefer
  *  the master beside it when we saw one, so the best variant can be chosen. */

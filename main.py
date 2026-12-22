@@ -28,7 +28,7 @@ from tqdm import tqdm
 from constants import *
 from tls import SSLCiphers
 from vtt_to_srt import convert
-import udemy_drm
+import course_drm
 
 DOWNLOAD_DIR = os.path.join(os.getcwd(), "out_dir")
 MAIN_SCRIPT_PATH = os.path.dirname(os.path.abspath(__file__))
@@ -110,7 +110,7 @@ def pre_run():
     if not os.path.exists(LOG_DIR_PATH):
         os.makedirs(LOG_DIR_PATH, exist_ok=True)
 
-    parser = argparse.ArgumentParser(description="Udemy Downloader")
+    parser = argparse.ArgumentParser(description="Course Downloader")
     parser.add_argument(
         "-c",
         "--course-url",
@@ -286,7 +286,7 @@ def pre_run():
         "--wvd",
         dest="wvd",
         type=str,
-        help="Path to a Widevine L3 .wvd device file. Required to download DRM-protected lectures. Can also be set via the UDEMY_WVD environment variable. If omitted, DRM lectures are skipped.",
+        help="Path to a Widevine L3 .wvd device file. Required to download DRM-protected lectures. Can also be set via the COURSE_WVD environment variable. If omitted, DRM lectures are skipped.",
     )
     # parser.add_argument("-v", "--version", action="version", version="You are running version {version}".format(version=__version__))
 
@@ -358,9 +358,9 @@ def pre_run():
         DOWNLOAD_DIR = os.path.abspath(args.out)
     if args.use_continuous_lecture_numbers:
         use_continuous_lecture_numbers = args.use_continuous_lecture_numbers
-    # DRM device: CLI --wvd wins, else the UDEMY_WVD env var (how the container
+    # DRM device: CLI --wvd wins, else the COURSE_WVD env var (how the container
     # supplies it). Never hardcoded; absent means DRM lectures are skipped.
-    wvd_path = args.wvd or os.getenv("UDEMY_WVD")
+    wvd_path = args.wvd or os.getenv("COURSE_WVD")
 
     # setup a logger
     logger = logging.getLogger(__name__)
@@ -381,7 +381,7 @@ def pre_run():
     file_handler.setFormatter(file_formatter)
 
     # construct the logger
-    logger = logging.getLogger("udemy-downloader")
+    logger = logging.getLogger("course-downloader")
     logger.setLevel(LOG_LEVEL)
     logger.addHandler(stream)
     logger.addHandler(file_handler)
@@ -398,11 +398,11 @@ def pre_run():
         logger.info("Chapter filter applied: %s", sorted(chapter_filter))
 
 
-class Udemy:
+class Course:
     def __init__(self, bearer_token):
         self.session = None
         self.bearer_token = bearer_token
-        self.auth = UdemyAuth(cache_session=False)
+        self.auth = CourseAuth(cache_session=False)
 
     def authenticate(self, portal_name):
         if not self.session:
@@ -422,19 +422,19 @@ class Udemy:
                 self.session = self.auth._session
 
                 if browser == "chrome":
-                    cj = browser_cookie3.chrome(domain_name="udemy.com")
+                    cj = browser_cookie3.chrome(domain_name="courseplatform.com")
                 elif browser == "firefox":
-                    cj = browser_cookie3.firefox(domain_name="udemy.com")
+                    cj = browser_cookie3.firefox(domain_name="courseplatform.com")
                 elif browser == "opera":
-                    cj = browser_cookie3.opera(domain_name="udemy.com")
+                    cj = browser_cookie3.opera(domain_name="courseplatform.com")
                 elif browser == "edge":
-                    cj = browser_cookie3.edge(domain_name="udemy.com")
+                    cj = browser_cookie3.edge(domain_name="courseplatform.com")
                 elif browser == "brave":
-                    cj = browser_cookie3.brave(domain_name="udemy.com")
+                    cj = browser_cookie3.brave(domain_name="courseplatform.com")
                 elif browser == "chromium":
-                    cj = browser_cookie3.chromium(domain_name="udemy.com")
+                    cj = browser_cookie3.chromium(domain_name="courseplatform.com")
                 elif browser == "vivaldi":
-                    cj = browser_cookie3.vivaldi(domain_name="udemy.com")
+                    cj = browser_cookie3.vivaldi(domain_name="courseplatform.com")
                 elif browser == "file":
                     # load netscape cookies from file
                     cj = MozillaCookieJar("cookies.txt")
@@ -448,8 +448,8 @@ class Udemy:
     def _get_quiz(self, quiz_id):
         # self.session._headers.update(
         #     {
-        #         "Host": "{portal_name}.udemy.com".format(portal_name=portal_name),
-        #         "Referer": "https://{portal_name}.udemy.com/course/{course_name}/learn/quiz/{quiz_id}".format(
+        #         "Host": "{portal_name}.courseplatform.com".format(portal_name=portal_name),
+        #         "Referer": "https://{portal_name}.courseplatform.com/course/{course_name}/learn/quiz/{quiz_id}".format(
         #             portal_name=portal_name, course_name=course_name, quiz_id=quiz_id
         #         ),
         #     }
@@ -810,7 +810,7 @@ class Udemy:
                     }
                 )
         except Exception as error:
-            logger.error(f"Udemy Says : '{error}' while fetching hls streams..")
+            logger.error(f"Course Says : '{error}' while fetching hls streams..")
         return _temp
 
     def _extract_mpd(self, url):
@@ -884,14 +884,14 @@ class Udemy:
         @author r0oth3x49
         """
         obj = re.search(
-            r"(?i)(?://(?P<portal_name>.+?).udemy.com/(?:course(/draft)*/)?(?P<name_or_id>[a-zA-Z0-9_-]+))",
+            r"(?i)(?://(?P<portal_name>.+?).courseplatform.com/(?:course(/draft)*/)?(?P<name_or_id>[a-zA-Z0-9_-]+))",
             url,
         )
         if obj:
             return obj.group("portal_name"), obj.group("name_or_id")
 
     def extract_portal_name(self, url):
-        obj = re.search(r"(?i)(?://(?P<portal_name>.+?).udemy.com)", url)
+        obj = re.search(r"(?i)(?://(?P<portal_name>.+?).courseplatform.com)", url)
         if obj:
             return obj.group("portal_name")
 
@@ -1039,7 +1039,7 @@ class Udemy:
     #     data = soup.find("div", {"class": "ud-component--course-taking--app"})
     #     if not data:
     #         logger.fatal(
-    #             "Could not find course data. Possible causes are: Missing cookies.txt file, incorrect url (should end with /learn), not logged in to udemy in specified browser."
+    #             "Could not find course data. Possible causes are: Missing cookies.txt file, incorrect url (should end with /learn), not logged in to course in specified browser."
     #         )
     #         self.session.terminate()
     #         sys.exit(1)
@@ -1232,7 +1232,7 @@ class Session(object):
 
     def _set_auth_headers(self, bearer_token=""):
         self._session.headers["Authorization"] = "Bearer {}".format(bearer_token)
-        self._session.headers["X-Udemy-Authorization"] = "Bearer {}".format(
+        self._session.headers["X-Course-Authorization"] = "Bearer {}".format(
             bearer_token
         )
 
@@ -1255,7 +1255,7 @@ class Session(object):
         self._session.close()
 
 
-class UdemyAuth(object):
+class CourseAuth(object):
     def __init__(self, username="", password="", cache_session=False):
         self.username = username
         self.password = password
@@ -1432,11 +1432,11 @@ def _get_drm_cdm():
     global _drm_cdm, _drm_cdm_loaded
     if not _drm_cdm_loaded:
         _drm_cdm_loaded = True
-        _drm_cdm = udemy_drm.load_cdm(wvd_path)
+        _drm_cdm = course_drm.load_cdm(wvd_path)
     return _drm_cdm
 
 
-def process_lecture(lecture, lecture_path, chapter_dir, udemy=None):
+def process_lecture(lecture, lecture_path, chapter_dir, course=None):
     lecture_id = lecture.get("id")
     lecture_title = lecture.get("lecture_title")
     is_encrypted = lecture.get("is_encrypted")
@@ -1449,7 +1449,7 @@ def process_lecture(lecture, lecture_path, chapter_dir, udemy=None):
             # before, rather than crash.
             logger.info(
                 f"      > Lecture '{lecture_title}' is DRM-protected — skipping "
-                "(no .wvd device; set --wvd or UDEMY_WVD to enable DRM)"
+                "(no .wvd device; set --wvd or COURSE_WVD to enable DRM)"
             )
             return
 
@@ -1475,7 +1475,7 @@ def process_lecture(lecture, lecture_path, chapter_dir, udemy=None):
             )
             return
 
-        session = getattr(udemy, "session", None)
+        session = getattr(course, "session", None)
         if session is None:
             logger.error("      > DRM: no authenticated session available — skipping")
             return
@@ -1483,7 +1483,7 @@ def process_lecture(lecture, lecture_path, chapter_dir, udemy=None):
         logger.info(
             f"      > Lecture '{lecture_title}' is DRM-protected, attempting download..."
         )
-        udemy_drm.download_drm_lecture(
+        course_drm.download_drm_lecture(
             session=session,
             portal=portal_name,
             cdm=cdm,
@@ -1560,7 +1560,7 @@ def process_lecture(lecture, lecture_path, chapter_dir, udemy=None):
                                     "-f",
                                     "mp4",
                                     "-metadata",
-                                    'comment="Downloaded with Udemy-Downloader by Puyodead1 (https://github.com/Puyodead1/udemy-downloader)"',
+                                    'comment="Downloaded with Course-Downloader by Puyodead1 (https://github.com/Puyodead1/course-downloader)"',
                                     tmp_file_path,
                                 ]
                                 process = subprocess.Popen(cmd)
@@ -1590,8 +1590,8 @@ def process_lecture(lecture, lecture_path, chapter_dir, udemy=None):
             logger.error("      > Missing sources for lecture", lecture)
 
 
-def process_quiz(udemy: Udemy, lecture, chapter_dir):
-    quiz = udemy._get_quiz_with_info(lecture.get("id"))
+def process_quiz(course: Course, lecture, chapter_dir):
+    quiz = course._get_quiz_with_info(lecture.get("id"))
     if quiz["_type"] == "coding-problem":
         process_coding_assignment(quiz, lecture, chapter_dir)
     else:  # Normal quiz
@@ -1648,8 +1648,8 @@ def process_coding_assignment(quiz, lecture, chapter_dir):
             f.write(html)
 
 
-def process_practice(udemy: Udemy, lecture, chapter_dir, course_id):
-    practice = udemy._get_practice_with_info(lecture.get("id"), course_id)
+def process_practice(course: Course, lecture, chapter_dir, course_id):
+    practice = course._get_practice_with_info(lecture.get("id"), course_id)
     
     lecture_title = lecture.get("lecture_title")
     lecture_index = lecture.get("lecture_index")
@@ -1677,7 +1677,7 @@ def process_practice(udemy: Udemy, lecture, chapter_dir, course_id):
                 try:
                     if asset_type == "video": # Video assets use different api
                         video_url = URLS.PRACTICE_VIDEO_ASSET.format(portal_name=portal_name, asset_id=asset_id)
-                        video_resp = udemy.session._get(video_url).json()
+                        video_resp = course.session._get(video_url).json()
                         media_sources = video_resp.get("media_sources")
                         if media_sources and isinstance(media_sources, list):
                             mp4_sources = [s for s in media_sources if s.get("type") == "video/mp4" and s.get("src")]
@@ -1694,7 +1694,7 @@ def process_practice(udemy: Udemy, lecture, chapter_dir, course_id):
                             logger.warning(f"    > No media sources found for practice video asset {asset_id}")
                     else:
                         url = URLS.PRACTICE_SUPPLEMENTARY_ASSET.format(portal_name=portal_name, practice_id=lecture.get("id"), asset_id=asset_id)  # regular assets
-                        asset_resp = udemy.session._get(url).json()
+                        asset_resp = course.session._get(url).json()
                         download_urls = asset_resp.get("download_urls")
                         if download_urls and download_urls.get("File"):
                             download_url = download_urls.get("File")[0].get("file")
@@ -1717,7 +1717,7 @@ def process_practice(udemy: Udemy, lecture, chapter_dir, course_id):
         html = html.replace("__data_placeholder__", json.dumps(practice_data))
 
 
-def process_role_play(udemy: Udemy, lecture, chapter_dir):
+def process_role_play(course: Course, lecture, chapter_dir):
     lecture_title = lecture.get("lecture_title")
     lecture_index = lecture.get("lecture_index")
     lecture_file_name = sanitize_filename(lecture_title + ".html")
@@ -1730,20 +1730,20 @@ def process_role_play(udemy: Udemy, lecture, chapter_dir):
     
     # inject access_token cookie if there's bearer token
     cookies_obj = None
-    if hasattr(udemy.session, "_session") and hasattr(udemy.session._session, "cookies"):
-        cookies_obj = udemy.session._session.cookies
-    elif hasattr(udemy.session, "cookies"):
-        cookies_obj = udemy.session.cookies
+    if hasattr(course.session, "_session") and hasattr(course.session._session, "cookies"):
+        cookies_obj = course.session._session.cookies
+    elif hasattr(course.session, "cookies"):
+        cookies_obj = course.session.cookies
         
-    bearer = udemy.bearer_token
+    bearer = course.bearer_token
     if bearer and cookies_obj is not None:
         if not cookies_obj.get("access_token" ):
-            cookies_obj.set("access_token", bearer, domain="www.udemy.com")
+            cookies_obj.set("access_token", bearer, domain="www.courseplatform.com")
 
-    if hasattr(udemy.session, "_get"):
-        resp = udemy.session._get(url)
+    if hasattr(course.session, "_get"):
+        resp = course.session._get(url)
     else:
-        resp = udemy.session.get(url)
+        resp = course.session.get(url)
             
     html_content = resp.text
 
@@ -1860,22 +1860,22 @@ def process_role_play(udemy: Udemy, lecture, chapter_dir):
             f.write(html)
 
 
-def parse_new(udemy: Udemy, udemy_object: dict):
-    total_chapters = udemy_object.get("total_chapters")
-    total_lectures = udemy_object.get("total_lectures")
+def parse_new(course: Course, course_object: dict):
+    total_chapters = course_object.get("total_chapters")
+    total_lectures = course_object.get("total_lectures")
     logger.info(f"Chapter(s) ({total_chapters})")
     logger.info(f"Lecture(s) ({total_lectures})")
 
     course_name = (
-        str(udemy_object.get("course_id"))
+        str(course_object.get("course_id"))
         if id_as_course_name
-        else udemy_object.get("course_title")
+        else course_object.get("course_title")
     )
     course_dir = os.path.join(DOWNLOAD_DIR, course_name)
     if not os.path.exists(course_dir):
         os.mkdir(course_dir)
 
-    for chapter in udemy_object.get("chapters"):
+    for chapter in course_object.get("chapters"):
         current_chapter_index = int(chapter.get("chapter_index"))
         # Skip chapters not in the filter if a filter is provided
         if chapter_filter is not None and current_chapter_index not in chapter_filter:
@@ -1901,25 +1901,25 @@ def parse_new(udemy: Udemy, udemy_object: dict):
                 # skip the quiz if we dont want to download it
                 if not dl_quizzes:
                     continue
-                process_quiz(udemy, lecture, chapter_dir)
+                process_quiz(course, lecture, chapter_dir)
                 continue
                 
             elif clazz == "practice":
                 if not dl_quizzes:
                     continue
-                process_practice(udemy, lecture, chapter_dir, udemy_object.get("course_id"))
+                process_practice(course, lecture, chapter_dir, course_object.get("course_id"))
             
             if clazz == "role-play":
                 if not dl_quizzes:
                     continue
-                process_role_play(udemy, lecture, chapter_dir)
+                process_role_play(course, lecture, chapter_dir)
                 continue
 
             index = lecture.get("index")  # this is lecture_counter
-            # lecture_index = lecture.get("lecture_index")  # this is the raw object index from udemy
+            # lecture_index = lecture.get("lecture_index")  # this is the raw object index from course
 
             lecture_title = lecture.get("lecture_title")
-            parsed_lecture = udemy._parse_lecture(lecture)
+            parsed_lecture = course._parse_lecture(lecture)
 
             lecture_extension = parsed_lecture.get("extension")
             extension = "mp4"  # video lectures dont have an extension property, so we assume its mp4
@@ -1962,7 +1962,7 @@ def parse_new(udemy: Udemy, udemy_object: dict):
                             except Exception:
                                 logger.exception("    > Failed to write html file")
                     else:
-                        process_lecture(parsed_lecture, lecture_path, chapter_dir, udemy)
+                        process_lecture(parsed_lecture, lecture_path, chapter_dir, course)
 
             # download subtitles for this lecture
             subtitles = parsed_lecture.get("subtitles")
@@ -2008,7 +2008,7 @@ def parse_new(udemy: Udemy, udemy_object: dict):
                             continue
                     elif asset_type == "video":
                         logger.warning(
-                            "If you're seeing this message, that means that you reached a secret area that I haven't finished! jk I haven't implemented handling for this asset type, please report this at https://github.com/Puyodead1/udemy-downloader/issues so I can add it. When reporting, please provide the following information: "
+                            "If you're seeing this message, that means that you reached a secret area that I haven't finished! jk I haven't implemented handling for this asset type, please report this at https://github.com/Puyodead1/course-downloader/issues so I can add it. When reporting, please provide the following information: "
                         )
                         logger.warning("AssetType: Video; AssetData: ", asset)
                     elif (
@@ -2058,14 +2058,14 @@ def parse_new(udemy: Udemy, udemy_object: dict):
                                 f.write(content)
 
 
-def _print_course_info(udemy: Udemy, udemy_object: dict):
-    course_title = udemy_object.get("title")
-    chapter_count = udemy_object.get("total_chapters")
-    lecture_count = udemy_object.get("total_lectures")
+def _print_course_info(course: Course, course_object: dict):
+    course_title = course_object.get("title")
+    chapter_count = course_object.get("total_chapters")
+    lecture_count = course_object.get("total_lectures")
 
     if lecture_count > 100:
         logger.warning(
-            "This course has a lot of lectures! Fetching all the information can take a long time as well as spams Udemy's servers. It is NOT recommended to continue! Are you sure you want to do this?"
+            "This course has a lot of lectures! Fetching all the information can take a long time as well as spams Course's servers. It is NOT recommended to continue! Are you sure you want to do this?"
         )
         yn = input("(y/n): ")
         if yn.lower() != "y":
@@ -2079,7 +2079,7 @@ def _print_course_info(udemy: Udemy, udemy_object: dict):
     logger.info("> Total Lectures: {}".format(lecture_count))
     logger.info("\n")
 
-    chapters = udemy_object.get("chapters")
+    chapters = course_object.get("chapters")
     for chapter in chapters:
         current_chapter_index = int(chapter.get("chapter_index"))
         # Skip chapters not in the filter if a filter is provided
@@ -2100,9 +2100,9 @@ def _print_course_info(udemy: Udemy, udemy_object: dict):
         for lecture in chapter_lectures:
             lecture_index = lecture.get(
                 "lecture_index"
-            )  # this is the raw object index from udemy
+            )  # this is the raw object index from course
             lecture_title = lecture.get("lecture_title")
-            parsed_lecture = udemy._parse_lecture(lecture)
+            parsed_lecture = course._parse_lecture(lecture)
 
             lecture_sources = parsed_lecture.get("sources")
             lecture_is_encrypted = parsed_lecture.get("is_encrypted", None)
@@ -2186,23 +2186,23 @@ def main():
     if bearer_token:
         bearer_token = bearer_token
     else:
-        bearer_token = os.getenv("UDEMY_BEARER")
+        bearer_token = os.getenv("COURSE_BEARER")
 
-    udemy = Udemy(bearer_token)
-    portal_name = udemy.extract_portal_name(course_url)
-    visit_status = udemy.auth._session.visit(portal_name)
+    course = Course(bearer_token)
+    portal_name = course.extract_portal_name(course_url)
+    visit_status = course.auth._session.visit(portal_name)
     if not visit_status:
         logger.fatal("> Visit request failed")
         sys.exit(1)
 
-    udemy.authenticate(portal_name)
+    course.authenticate(portal_name)
 
     # if bearer_token:
-    #     udemy.session._session.headers.update(
+    #     course.session._session.headers.update(
     #         {
-    #             "x-udemyandroid-skip-local-cache": "true",
+    #             "x-courseandroid-skip-local-cache": "true",
     #             "cache-control": "no-cache",
-    #             "x-udemy-bearer-token": bearer_token,
+    #             "x-course-bearer-token": bearer_token,
     #             "authorization": f"Bearer {bearer_token}",
     #         }
     #     )
@@ -2212,7 +2212,7 @@ def main():
 
     logger.info("> Fetching course information, this may take a minute...")
     if not load_from_file:
-        course_id, course_info = udemy._extract_course_info(course_url)
+        course_id, course_info = course._extract_course_info(course_url)
         logger.info("> Course information retrieved!")
         if course_info and isinstance(course_info, dict):
             title = sanitize_filename(course_info.get("title"))
@@ -2231,7 +2231,7 @@ def main():
         course_title = course_json.get("published_title")
         portal_name = course_json.get("portal_name")
     else:
-        course_json = udemy._extract_course_curriculum(
+        course_json = course._extract_course_curriculum(
             course_url, course_id, portal_name
         )
         course_json["portal_name"] = portal_name
@@ -2249,29 +2249,29 @@ def main():
     resource = course_json.get("detail")
 
     if load_from_file:
-        udemy_object = json.loads(
+        course_object = json.loads(
             open(
-                os.path.join(os.getcwd(), "saved", "_udemy.json"),
+                os.path.join(os.getcwd(), "saved", "_course.json"),
                 encoding="utf8",
                 mode="r",
             ).read()
         )
         if info:
-            _print_course_info(udemy, udemy_object)
+            _print_course_info(course, course_object)
         else:
-            parse_new(udemy, udemy_object)
+            parse_new(course, course_object)
     else:
-        udemy_object = {}
-        udemy_object["bearer_token"] = bearer_token
-        udemy_object["course_id"] = course_id
-        udemy_object["title"] = title
-        udemy_object["course_title"] = course_title
-        udemy_object["chapters"] = []
+        course_object = {}
+        course_object["bearer_token"] = bearer_token
+        course_object["course_id"] = course_id
+        course_object["title"] = title
+        course_object["course_title"] = course_title
+        course_object["chapters"] = []
         chapter_index_counter = -1
 
         # if resource:
         #     logger.info("> Terminating Session...")
-        #     udemy.session.terminate()
+        #     course.session.terminate()
         #     logger.info("> Session Terminated.")
 
         if course:
@@ -2293,8 +2293,8 @@ def main():
                         chapter_index
                     ) + sanitize_filename(entry.get("title"))
 
-                    if chapter_title not in udemy_object["chapters"]:
-                        udemy_object["chapters"].append(
+                    if chapter_title not in course_object["chapters"]:
+                        course_object["chapters"].append(
                             {
                                 "chapter_title": chapter_title,
                                 "chapter_id": entry.get("id"),
@@ -2306,14 +2306,14 @@ def main():
                 elif clazz == "lecture":
                     lecture_counter += 1
                     lecture_id = entry.get("id")
-                    if len(udemy_object["chapters"]) == 0:
+                    if len(course_object["chapters"]) == 0:
                         # dummy chapters to handle lectures without chapters
                         chapter_index = entry.get("object_index")
                         chapter_title = "{0:02d} - ".format(
                             chapter_index
                         ) + sanitize_filename(entry.get("title"))
-                        if chapter_title not in udemy_object["chapters"]:
-                            udemy_object["chapters"].append(
+                        if chapter_title not in course_object["chapters"]:
+                            course_object["chapters"].append(
                                 {
                                     "chapter_title": chapter_title,
                                     "chapter_id": lecture_id,
@@ -2347,14 +2347,14 @@ def main():
                 elif clazz == "quiz" or clazz == "role-play" or clazz == "practice":
                     lecture_counter += 1
                     lecture_id = entry.get("id")
-                    if len(udemy_object["chapters"]) == 0:
+                    if len(course_object["chapters"]) == 0:
                         # dummy chapters to handle lectures without chapters
                         chapter_index = entry.get("object_index")
                         chapter_title = "{0:02d} - ".format(
                             chapter_index
                         ) + sanitize_filename(entry.get("title"))
-                        if chapter_title not in udemy_object["chapters"]:
-                            udemy_object["chapters"].append(
+                        if chapter_title not in course_object["chapters"]:
+                            course_object["chapters"].append(
                                 {
                                     "chapter_title": chapter_title,
                                     "chapter_id": lecture_id,
@@ -2387,36 +2387,36 @@ def main():
                     else:
                         logger.debug(f"{clazz.capitalize()}: ID is None, skipping")
 
-                udemy_object["chapters"][chapter_index_counter]["lectures"] = lectures
-                udemy_object["chapters"][chapter_index_counter]["lecture_count"] = len(
+                course_object["chapters"][chapter_index_counter]["lectures"] = lectures
+                course_object["chapters"][chapter_index_counter]["lecture_count"] = len(
                     lectures
                 )
 
-            udemy_object["total_chapters"] = len(udemy_object["chapters"])
-            udemy_object["total_lectures"] = sum(
+            course_object["total_chapters"] = len(course_object["chapters"])
+            course_object["total_lectures"] = sum(
                 [
                     entry.get("lecture_count", 0)
-                    for entry in udemy_object["chapters"]
+                    for entry in course_object["chapters"]
                     if entry
                 ]
             )
 
         if save_to_file:
             with open(
-                os.path.join(os.getcwd(), "saved", "_udemy.json"),
+                os.path.join(os.getcwd(), "saved", "_course.json"),
                 encoding="utf8",
                 mode="w",
             ) as f:
                 # remove "bearer_token" from the object before writing
-                udemy_object.pop("bearer_token")
-                udemy_object["portal_name"] = portal_name
-                f.write(json.dumps(udemy_object))
+                course_object.pop("bearer_token")
+                course_object["portal_name"] = portal_name
+                f.write(json.dumps(course_object))
             logger.info("> Saved parsed data to json")
 
         if info:
-            _print_course_info(udemy, udemy_object)
+            _print_course_info(course, course_object)
         else:
-            parse_new(udemy, udemy_object)
+            parse_new(course, course_object)
 
 
 if __name__ == "__main__":

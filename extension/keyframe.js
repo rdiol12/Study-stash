@@ -5,7 +5,7 @@
 // This module is the service-worker-side controller: it stores the user's .wvd,
 // drives the offscreen pipeline, saves the file via chrome.downloads, and tracks
 // jobs in chrome.storage. The export surface matches the old native client so
-// callers (grabUdemyCourse / grabTab / the UI) are unchanged.
+// callers (grabCourseCourse / grabTab / the UI) are unchanged.
 
 import { registerDownloadName } from "./name-guard.js";
 import { getSettings, setCourseRoot } from "./common.js";
@@ -13,7 +13,7 @@ import { nativeWriteFile } from "./native.js";
 import { autoPlayReadyDecrypt } from "./playready-auto.js";
 import { acquireSlot, releaseSlot } from "./gate.js";
 import "./wvcdm.js"; // runs its IIFE -> self.WVCDM in the service worker (the
-// license request must happen here so it carries the browser's Udemy session).
+// license request must happen here so it carries the browser's Course session).
 
 function headersToObj(h) {
   if (!h) return {};
@@ -223,7 +223,7 @@ async function download(job) {
 
     await saveJob({ id, status: "done", percent: 100, bytes: res.size, height: res.height, output: finalPath, downloadId });
     emit("job.completed", { id, job_id: id, output: finalPath, title: job.title });
-    // Udemy course flow: the manifest already holds one course card with every
+    // Course course flow: the manifest already holds one course card with every
     // lecture — just point it at the folder. Only standalone/manual DRM (no
     // job.course) registers its own library card.
     if (job.course) {

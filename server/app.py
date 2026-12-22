@@ -26,7 +26,7 @@ MAX_JOBS = max(1, int(os.environ.get("UD_MAX_JOBS", "1")))
 LOG_CAP = max(200, int(os.environ.get("UD_LOG_CAP", "4000")))
 PORT = int(os.environ.get("UD_PORT", "8787"))
 
-COURSE_URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+\.udemy\.com/[^\s]*$")
+COURSE_URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+\.course\.com/[^\s]*$")
 LANG_RE = re.compile(r"^(all|[A-Za-z]{2}(?:[-_][A-Za-z0-9]{2,8})?)$")
 CHAPTER_RE = re.compile(r"^[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*$")
 ORIGIN_RE = re.compile(r"^(chrome-extension://[a-z]{32}|moz-extension://[0-9a-f-]+)$")
@@ -99,7 +99,7 @@ def build_argv(body):
     """Whitelist the request body into an argv list. No shell, ever."""
     course_url = (body.get("course_url") or "").strip()
     if not COURSE_URL_RE.match(course_url):
-        raise BadRequest("course_url must be a https://<portal>.udemy.com/... URL")
+        raise BadRequest("course_url must be a https://<portal>.courseplatform.com/... URL")
 
     dest = body.get("dest")
     if dest:
@@ -234,9 +234,9 @@ class Job:
         self.started = time.time()
         env = dict(os.environ)
         if self.bearer:
-            env["UDEMY_BEARER"] = self.bearer
+            env["COURSE_BEARER"] = self.bearer
         else:
-            env.pop("UDEMY_BEARER", None)
+            env.pop("COURSE_BEARER", None)
         env["PYTHONUNBUFFERED"] = "1"
 
         if self.cookies_txt:
@@ -673,7 +673,7 @@ def cancel_job(job_id):
 
 if __name__ == "__main__":
     os.makedirs(OUT_DIR, exist_ok=True)
-    banner = f"udemy-downloader API on :{PORT} -> {OUT_DIR}"
+    banner = f"course-downloader API on :{PORT} -> {OUT_DIR}"
     print(banner, flush=True)
     if not API_TOKEN:
         print("WARNING: UD_API_TOKEN is unset; any local page can queue jobs", flush=True)

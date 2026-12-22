@@ -1,4 +1,4 @@
-"""Native messaging host for the Udemy Downloader Bridge extension.
+"""Native messaging host for the Course Downloader Bridge extension.
 
 Why this exists: a Chrome/Brave extension can only write beneath the browser's
 download folder. chrome.downloads does the downloading (background, no tab),

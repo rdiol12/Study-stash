@@ -7,7 +7,7 @@
 // all undefined here. So this file never touches job state or saves files --
 // it reports over messaging and the service worker owns everything else.
 
-import { fetchWithTimeout, resolveHlsSegments } from "./udemy-api.js";
+import { fetchWithTimeout, resolveHlsSegments } from "./course-api.js";
 
 const RETRIES = 4;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

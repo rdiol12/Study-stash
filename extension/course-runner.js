@@ -1,7 +1,7 @@
-// PracticU lecture downloads (plain HLS from the site's Wowza player, no DRM).
+// Course lecture downloads (plain HLS from the site's Wowza player, no DRM).
 //
 // The stream URL comes from the tab sniffer (sniffer.js) or, for a direct
-// <video src>, from the content script (practicu.js). HLS is transmuxed to MP4
+// <video src>, from the content script (course-site.js). HLS is transmuxed to MP4
 // by the same offscreen worker the 1080p path uses ("hls-build"), then written
 // through the native helper when a "Save to" folder is set, else handed to
 // chrome.downloads. Nothing here touches the DRM engine.
@@ -11,8 +11,8 @@ import { nativeWriteFile, nativeExists, nativeMove } from "./native.js";
 import { acquireSlot, releaseSlot } from "./gate.js";
 import { registerDownloadName } from "./name-guard.js";
 
-const JOBS_KEY = "practicu.jobs";
-const FOLDER = "PracticU";
+const JOBS_KEY = "course.jobs";
+const FOLDER = "Course";
 const RULE_BASE = 4200; // session DNR rule ids used for the Referer override
 const STALE_MS = 45000;
 
@@ -64,7 +64,7 @@ function safeName(title) {
     .replace(/\s+/g, " ")
     .replace(/^[.\s]+|[.\s]+$/g, "")
     .slice(0, 120);
-  return t || "PracticU Lecture";
+  return t || "Course Lecture";
 }
 
 function stamp() {
@@ -73,7 +73,7 @@ function stamp() {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-/** An absolute path under <target>\\PracticU that does not exist yet, so two
+/** An absolute path under <target>\\Course that does not exist yet, so two
  *  lectures with the same page title never overwrite each other. */
 async function freeNativePath(target, name) {
   const dir = target.replace(/[\/\\]+$/, "") + "\\" + FOLDER + "\\";
@@ -113,7 +113,7 @@ async function withReferer(streamUrl, referer, fn) {
       });
       ruleId = id;
     } catch (err) {
-      console.warn("practicu: referer rule not applied:", err && err.message);
+      console.warn("course: referer rule not applied:", err && err.message);
     }
   }
   try {
@@ -149,14 +149,14 @@ function browserDownload(opts, onProgress) {
 async function runDirect(id, spec, titleName, nativeTarget) {
   // a direct file has a real name of its own; prefer it over the generic title
   let name = titleName;
-  if (name === "PracticU Lecture") {
+  if (name === "Course Lecture") {
     try {
       const base = decodeURIComponent(new URL(spec.url).pathname.split("/").pop() || "").replace(/\.mp4$/i, "");
       if (base) name = safeName(base);
     } catch { /* keep the title */ }
   }
   // without this the name guard lets the browser fall back to the URL's own
-  // file name in the Downloads root, ignoring the PracticU folder
+  // file name in the Downloads root, ignoring the Course folder
   const filename = `${FOLDER}/${name}.mp4`;
   registerDownloadName(spec.url, filename);
   const item = await browserDownload(
@@ -170,7 +170,7 @@ async function runDirect(id, spec, titleName, nativeTarget) {
       await nativeMove(item.filename, dest);
       output = dest;
     } catch (err) {
-      console.warn("practicu: move failed, file left in Downloads:", err && err.message);
+      console.warn("course: move failed, file left in Downloads:", err && err.message);
     }
   }
   return { output, bytes: item.fileSize || item.totalBytes || 0 };
@@ -232,7 +232,7 @@ async function run(id, spec) {
       chrome.notifications.create({
         type: "basic",
         iconUrl: chrome.runtime.getURL("icons/icon128.png"),
-        title: "PracticU lecture saved",
+        title: "Course lecture saved",
         message: String(out.output || name),
       });
     } catch { /* cosmetic */ }
@@ -248,7 +248,7 @@ async function run(id, spec) {
 }
 
 /** Queue one lecture. spec: { url, kind: "hls"|"mp4", title, referer, tabId }. */
-export async function startPracticuJob(spec) {
+export async function startCourseJob(spec) {
   const jobs = await allJobs();
   const dup = Object.values(jobs).find((j) => j.url === spec.url && live.has(j.id));
   if (dup) return { id: dup.id, duplicate: true };
@@ -264,7 +264,7 @@ export async function startPracticuJob(spec) {
 }
 
 /** Every job, newest first. Marks jobs orphaned by a worker restart as failed. */
-export async function listPracticuJobs() {
+export async function listCourseJobs() {
   const out = [];
   for (const j of Object.values(await allJobs())) {
     let job = j;
@@ -281,7 +281,7 @@ export async function listPracticuJobs() {
   return out;
 }
 
-export async function cancelPracticuJob(id) {
+export async function cancelCourseJob(id) {
   const job = (await allJobs())[id];
   if (!job) return { ok: true };
   if (job.status === "running" || job.status === "queued") {
@@ -292,8 +292,8 @@ export async function cancelPracticuJob(id) {
   return { ok: true };
 }
 
-export async function removePracticuJob(id) {
-  await cancelPracticuJob(id);
+export async function removeCourseJob(id) {
+  await cancelCourseJob(id);
   const run = async () => {
     const jobs = await allJobs();
     delete jobs[id];
@@ -306,10 +306,10 @@ export async function removePracticuJob(id) {
 }
 
 /** Drop finished/failed/cancelled jobs; returns how many were removed. */
-export async function clearPracticuJobs() {
+export async function clearCourseJobs() {
   let removed = 0;
-  for (const j of await listPracticuJobs()) {
-    if (["done", "failed", "cancelled"].includes(j.status)) { await removePracticuJob(j.id); removed += 1; }
+  for (const j of await listCourseJobs()) {
+    if (["done", "failed", "cancelled"].includes(j.status)) { await removeCourseJob(j.id); removed += 1; }
   }
   return removed;
 }

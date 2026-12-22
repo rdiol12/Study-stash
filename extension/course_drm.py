@@ -2,7 +2,7 @@
 """Widevine DRM download + decrypt for the container/Docker path.
 
 Mirrors the browser extension's proven flow (extension/dash.js, wvcdm.js,
-cenc.js, udemy-api.js) but uses the standard Python toolchain:
+cenc.js, course-api.js) but uses the standard Python toolchain:
 
   * pywidevine  -> build the Widevine challenge from the user's own L3 .wvd
                    device and parse the license into KID:KEY content keys
@@ -10,7 +10,7 @@ cenc.js, udemy-api.js) but uses the standard Python toolchain:
   * ffmpeg      -> mux the decrypted video + audio into the final .mp4
 
 Nothing is hardcoded: the .wvd device path is supplied by the caller (CLI
---wvd / env UDEMY_WVD), the per-asset license token is minted fresh from the
+--wvd / env COURSE_WVD), the per-asset license token is minted fresh from the
 single-asset endpoint right before licensing, and content keys come from the
 live license response.
 
@@ -31,15 +31,15 @@ import urllib.parse
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
-logger = logging.getLogger("udemy-downloader")
+logger = logging.getLogger("course-downloader")
 
 WV_SYSTEM_ID = "edef8ba9-79d6-4ace-a3c8-27dcd51d21ed"
 
 # The real Widevine license endpoint, confirmed by sniffing the player. NOT the
 # old /api-2.0/.../validate-auth/widevine/ path. It authenticates with the
-# per-asset JWT in auth_token plus the existing Udemy session (cookies/bearer).
+# per-asset JWT in auth_token plus the existing Course session (cookies/bearer).
 LICENSE_URL_TEMPLATE = (
-    "https://www.udemy.com/media-license-server/validate-auth-token"
+    "https://www.courseplatform.com/media-license-server/validate-auth-token"
     "?drm_type=widevine&auth_token={token}"
 )
 
@@ -83,7 +83,7 @@ def fetch_fresh_token(session, portal, asset_id):
     if not asset_id:
         return None
     url = (
-        f"https://{portal}.udemy.com/api-2.0/assets/{asset_id}/"
+        f"https://{portal}.courseplatform.com/api-2.0/assets/{asset_id}/"
         "?fields[asset]=media_license_token"
     )
     try:
@@ -98,7 +98,7 @@ def fetch_fresh_token(session, portal, asset_id):
 def get_content_keys(cdm, pssh_b64, license_token, session):
     """Run the Widevine handshake and return [(kid_hex, key_hex), ...].
 
-    Posts the raw challenge to the Udemy license server using the existing
+    Posts the raw challenge to the Course license server using the existing
     session (so cookies / bearer ride along, exactly as the extension does with
     credentials:'include').
     """
@@ -431,7 +431,7 @@ def _mux(video_path, audio_path, out_path):
         "-f",
         "mp4",
         "-metadata",
-        'comment="Downloaded with Udemy-Downloader (DRM)"',
+        'comment="Downloaded with Course-Downloader (DRM)"',
         out_path,
     ]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)

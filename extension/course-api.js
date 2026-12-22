@@ -1,7 +1,7 @@
-// Talks to Udemy's API with the browser's own session cookies. No token, no
+// Talks to Course's API with the browser's own session cookies. No token, no
 // container. Used by local mode; mirrors the endpoints constants.py uses.
 
-const api = (portal) => `https://${portal}.udemy.com/api-2.0`;
+const api = (portal) => `https://${portal}.courseplatform.com/api-2.0`;
 
 /**
  * fetch with a hard deadline. A bare fetch on a stalled connection never
@@ -27,7 +27,7 @@ async function getJson(url) {
     headers: { Accept: "application/json, text/plain, */*" },
   });
   if (res.status === 403 || res.status === 401) {
-    throw new Error("Udemy rejected the request — sign in to Udemy in this browser.");
+    throw new Error("Course rejected the request — sign in to Course in this browser.");
   }
   if (!res.ok) {
     // name the endpoint and echo the body: "HTTP 500" alone is undiagnosable
@@ -38,7 +38,7 @@ async function getJson(url) {
       /* body unreadable */
     }
     const where = new URL(url).pathname.replace("/api-2.0", "");
-    throw new Error(`Udemy ${res.status} on ${where}${detail ? ` — ${detail}` : ""}`);
+    throw new Error(`Course ${res.status} on ${where}${detail ? ` — ${detail}` : ""}`);
   }
   return res.json();
 }
@@ -207,7 +207,7 @@ function pickHls(asset) {
 }
 
 /** The DASH (.mpd) manifest for an encrypted lecture — what the Keyframe bridge
- *  decrypts. Udemy exposes it in media_sources even when there is no
+ *  decrypts. Course exposes it in media_sources even when there is no
  *  progressive/stream_urls source (i.e. the lecture is DRM'd). */
 function pickDash(asset) {
   const out = videoSources(asset).filter((s) => s.dash);
@@ -231,7 +231,7 @@ function parseVariants(text, masterUrl) {
     if (!next || next.startsWith("#")) continue;
     variants.push({
       width: dims ? Number(dims[1]) : 0,
-      // Udemy's ladder reports RESOLUTION as WIDTHxHEIGHT; take the smaller
+      // Course's ladder reports RESOLUTION as WIDTHxHEIGHT; take the smaller
       // side as the vertical resolution so a rotated label can't mislead
       height: dims ? Math.min(Number(dims[1]), Number(dims[2])) : 0,
       codecs: codecs ? codecs[1] : "",
@@ -410,7 +410,7 @@ export function buildPlan(items, courseTitle, opts = {}) {
       hlsUrl: pickHls(asset),
       // DASH manifest for DRM lectures, decrypted in-browser by the standalone CDM.
       dashUrl: pickDash(asset),
-      // Widevine license token — the license request goes to Udemy's own endpoint.
+      // Widevine license token — the license request goes to Course's own endpoint.
       // The bulk curriculum token is often stale; assetId lets us mint a fresh one.
       licenseToken: asset.media_license_token || null,
       assetId: asset.id || null,

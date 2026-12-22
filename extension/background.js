@@ -1,5 +1,5 @@
 import { api, getSettings, getPrefs, queueAuto, setCourseRoot, parseCourseUrl, getBearer, exportCookiesTxt } from "./common.js";
-import { findCourse, fetchCurriculum, buildPlan, freshLicenseToken } from "./udemy-api.js";
+import { findCourse, fetchCurriculum, buildPlan, freshLicenseToken } from "./course-api.js";
 import { installNameGuard } from "./name-guard.js";
 import { nativeExists, nativeUpdateCheck, nativeUpdateApply, nativePlayReadyStart, nativePlayReadyTestLicense, nativePlayReadyStatus } from "./native.js";
 import { autoPlayReadyDecrypt } from "./playready-auto.js";
@@ -29,8 +29,8 @@ const playReadyRecovery = playReadyManager.recover().catch((err) => {
   return playReadyManager.getStatus();
 });
 import {
-  startPracticuJob, listPracticuJobs, cancelPracticuJob, removePracticuJob, clearPracticuJobs,
-} from "./practicu-runner.js";
+  startCourseJob, listCourseJobs, cancelCourseJob, removeCourseJob, clearCourseJobs,
+} from "./course-runner.js";
 
 // user-opted one-press autonomy: capture manifest/license per tab (scoped; see
 // sniffer.js) so pressing Download needs no URL entry
@@ -199,10 +199,10 @@ async function jobStack() {
     }
   } catch { /* none */ }
   try {
-    for (const j of await listPracticuJobs()) {
+    for (const j of await listCourseJobs()) {
       items.push({
-        kind: j.kind === "mp4" ? "file" : "HLS", mode: "practicu", jobId: j.id, title: j.title || j.id,
-        course: "PracticU", status: j.status,
+        kind: j.kind === "mp4" ? "file" : "HLS", mode: "course", jobId: j.id, title: j.title || j.id,
+        course: "Course", status: j.status,
         percent: j.status === "done" ? 100 : j.percent || 0,
         error: j.error || null, created: j.createdAt || 0,
       });
@@ -385,15 +385,15 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       .catch((err) => reply({ ok: false, error: err.message || String(err) }));
     return true;
   }
-  // PracticU lecture player (practicu.js): plain HLS, never the DRM engine.
-  if (msg && typeof msg.type === "string" && msg.type.startsWith("practicu:")) {
-    handlePracticu(msg, _sender).then((data) => reply({ ok: true, data }))
+  // Course lecture player (course-site.js): plain HLS, never the DRM engine.
+  if (msg && typeof msg.type === "string" && msg.type.startsWith("course:")) {
+    handleCourse(msg, _sender).then((data) => reply({ ok: true, data }))
       .catch((err) => reply({ ok: false, error: err.message || String(err) }));
     return true;
   }
   if (msg && msg.type === "queue-course") {
     // ONE button: the non-DRM lectures go through queueAuto, and the DRM ones
-    // through the standalone in-extension CDM (grabUdemyCourse). Best-effort on
+    // through the standalone in-extension CDM (grabCourseCourse). Best-effort on
     // the DRM side so a missing CDM never blocks the normal download.
     (async () => {
       const job = await queueAuto({ courseUrl: msg.url, infoOnly: !!msg.infoOnly });
@@ -401,7 +401,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
       if (!msg.infoOnly) {
         let tabId = msg.tabId;
         if (tabId == null) { try { const [t] = await chrome.tabs.query({ active: true, currentWindow: true }); tabId = t && t.id; } catch {} }
-        try { drm = await grabUdemyCourse(msg.url, tabId); } catch (err) { drm = { error: err.message }; }
+        try { drm = await grabCourseCourse(msg.url, tabId); } catch (err) { drm = { error: err.message }; }
       }
       refreshBadge();
       return { job, drm };
@@ -414,7 +414,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
 async function refreshBadge() {
   let active = 0;
   let failed = false;
-  // legacy Udemy container path, if that mode is on and reachable
+  // legacy Course container path, if that mode is on and reachable
   try {
     const { jobs = [] } = await api("/api/jobs");
     active += jobs.filter((j) => j.status === "running" || j.status === "queued").length;
@@ -434,7 +434,7 @@ async function refreshBadge() {
     /* bridge down */
   }
   try {
-    const pu = await listPracticuJobs();
+    const pu = await listCourseJobs();
     active += pu.filter((j) => j.status === "running" || j.status === "queued").length;
   } catch {
     /* none */
@@ -461,7 +461,7 @@ async function vvProviderHeaders(host) {
   return headers;
 }
 
-// Host -> DRM service hint for non-Udemy providers (domains change over time).
+// Host -> DRM service hint for non-Course providers (domains change over time).
 // The injected button only appears on hosts listed here (see content.js /
 // manifest content_scripts), so autonomy stays scoped to known providers and
 // no network traffic is ever inspected.
@@ -514,20 +514,20 @@ async function grabTab(msg, sender) {
   return vv.Keyframe.download(job);
 }
 
-/** Autonomous Udemy DRM: the API already says which lectures are encrypted and
+/** Autonomous Course DRM: the API already says which lectures are encrypted and
  *  gives their DASH manifest URLs, so we queue exactly those to the bridge with
  *  the signed-in bearer — no playback, no sniffer. The engine reads the license
  *  URL out of each manifest and decrypts with the user's CDM. */
-// Udemy CMAF manifests carry a per-asset UUID (…/cmaf/<id>/<uuid>/…/stream.mpd);
+// Course CMAF manifests carry a per-asset UUID (…/cmaf/<id>/<uuid>/…/stream.mpd);
 // use it to tell whether a sniffed license belongs to a given lecture's manifest.
 function manifestAsset(url) {
   const m = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.exec(url || "");
   return m ? m[0].toLowerCase() : null;
 }
 
-async function grabUdemyCourse(courseUrl, tabId) {
+async function grabCourseCourse(courseUrl, tabId) {
   const parsed = parseCourseUrl(courseUrl);
-  if (!parsed) throw new Error("not a Udemy course URL");
+  if (!parsed) throw new Error("not a Course course URL");
   const course = await findCourse(parsed.portal, parsed.slug);
   const items = await fetchCurriculum(parsed.portal, course.id);
   const planPrefs = (await getPrefs()).prefs;
@@ -539,8 +539,8 @@ async function grabUdemyCourse(courseUrl, tabId) {
   });
 
   const bearer = await getBearer(parsed.host);
-  const cookies = await chrome.cookies.getAll({ domain: "udemy.com" });
-  if (!bearer && !cookies.length) throw new Error("not signed in to Udemy in this browser");
+  const cookies = await chrome.cookies.getAll({ domain: "courseplatform.com" });
+  if (!bearer && !cookies.length) throw new Error("not signed in to Course in this browser");
 
   // Start each course fresh: drop finished/failed DRM jobs from earlier runs so
   // the injector stack shows this batch, not stale 401s from a previous attempt.
@@ -551,7 +551,7 @@ async function grabUdemyCourse(courseUrl, tabId) {
   // per-asset JWT in auth_token + the session cookies (credentials:'include'
   // sends those from the service worker); no Authorization header is used.
   const licenseUrlFor = (token) => token
-    ? `https://www.udemy.com/media-license-server/validate-auth-token?drm_type=widevine&auth_token=${encodeURIComponent(token)}`
+    ? `https://www.courseplatform.com/media-license-server/validate-auth-token?drm_type=widevine&auth_token=${encodeURIComponent(token)}`
     : undefined;
 
   // If the sniffer caught the player's real license request on this tab, use its
@@ -584,7 +584,7 @@ async function grabUdemyCourse(courseUrl, tabId) {
         course: plan.courseTitle,
         filename: destSub ? `${destSub}/${moveRel}` : moveRel,
         moveRel,
-        content_key: `udemy:${plan.courseTitle}:${lec.name}`,
+        content_key: `course:${plan.courseTitle}:${lec.name}`,
       });
     }
   }
@@ -633,21 +633,21 @@ async function grabUdemyCourse(courseUrl, tabId) {
   return { queued: jobs.length, skipped, first, lanes };
 }
 
-const PRACTICU_HOST = /(^|\.)practicu\.com$/i;
+const COURSE_HOST = /(^|\.)course\.com$/i;
 
-/** PracticU ops from the on-page bar (and the popup's discard/clear). The
+/** Course ops from the on-page bar (and the popup's discard/clear). The
  *  stream is the playlist the sniffer saw on the sender's tab; a direct
  *  <video src> reported by the page is only a fallback. */
-async function handlePracticu(msg, sender) {
+async function handleCourse(msg, sender) {
   const tabId = msg.tabId != null ? msg.tabId : (sender && sender.tab && sender.tab.id);
   switch (msg.type) {
-    case "practicu:status": {
+    case "course:status": {
       if (tabId == null) return { has: false, job: null };
       const hls = await hlsForTab(tabId);
-      const job = (await listPracticuJobs()).find((j) => j.tabId === tabId) || null;
+      const job = (await listCourseJobs()).find((j) => j.tabId === tabId) || null;
       return { has: !!hls, job };
     }
-    case "practicu:grab": {
+    case "course:grab": {
       if (tabId == null) throw new Error("no tab to grab");
       const hls = await hlsForTab(tabId);
       let url = hls && hls.url;
@@ -662,7 +662,7 @@ async function handlePracticu(msg, sender) {
         if (other && other.type === "dash") {
           throw new Error(other.drm
             ? "This lecture appears to be DRM-protected, so it cannot be downloaded."
-            : "This lecture uses a DASH stream, which PracticU downloads do not support.");
+            : "This lecture uses a DASH stream, which Course downloads do not support.");
         }
         throw new Error("No stream detected yet — press play for a moment, then press Download.");
       }
@@ -672,25 +672,25 @@ async function handlePracticu(msg, sender) {
       if (sent) referer = sent.slice(sent.indexOf(":") + 1).trim();
       if (!referer) {
         const page = msg.pageUrl || (sender && sender.url) || "";
-        try { if (PRACTICU_HOST.test(new URL(page).hostname)) referer = page; } catch { /* not a URL */ }
+        try { if (COURSE_HOST.test(new URL(page).hostname)) referer = page; } catch { /* not a URL */ }
       }
-      const title = msg.title || (sender && sender.tab && sender.tab.title) || "PracticU Lecture";
-      const res = await startPracticuJob({ url, kind, title, referer, tabId });
+      const title = msg.title || (sender && sender.tab && sender.tab.title) || "Course Lecture";
+      const res = await startCourseJob({ url, kind, title, referer, tabId });
       refreshBadge();
       return res;
     }
-    case "practicu:jobs":   return listPracticuJobs();
-    case "practicu:cancel": return cancelPracticuJob(msg.id);
-    case "practicu:remove": return removePracticuJob(msg.id);
-    case "practicu:clear":  return { removed: await clearPracticuJobs() };
-    default: throw new Error(`unknown practicu op: ${msg.type}`);
+    case "course:jobs":   return listCourseJobs();
+    case "course:cancel": return cancelCourseJob(msg.id);
+    case "course:remove": return removeCourseJob(msg.id);
+    case "course:clear":  return { removed: await clearCourseJobs() };
+    default: throw new Error(`unknown course op: ${msg.type}`);
   }
 }
 
 async function handleVv(msg, sender) {
   switch (msg.type) {
-    case "vv:grab-udemy":
-      return grabUdemyCourse(msg.courseUrl);
+    case "vv:grab-course":
+      return grabCourseCourse(msg.courseUrl);
     case "vv:stream-info": {
       const tabId = msg.tabId != null ? msg.tabId : (sender && sender.tab && sender.tab.id);
       return tabId != null ? await streamForTab(tabId) : null;

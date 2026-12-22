@@ -34,7 +34,7 @@ const VALUES = ["quality", "concurrent", "chapter", "lang", "h265_crf", "h265_pr
 const $ = (id) => document.getElementById(id);
 const state = {
   bearer: null,
-  host: "www.udemy.com",
+  host: "www.courseplatform.com",
   selected: null,
   cursor: 0,
   detailBusy: false,
@@ -541,7 +541,7 @@ async function detectTab() {
     $("courseUrl").value = tabs[0].url;
     state.host = tabs[0].host;
   } else if (!$("courseUrl").value) {
-    setBanner("Open a Udemy course tab, or paste the course URL above.", "info");
+    setBanner("Open a Course course tab, or paste the course URL above.", "info");
   }
 
   await refreshAuthLine();
@@ -551,14 +551,14 @@ async function refreshAuthLine() {
   state.bearer = await getBearer(state.host);
   $("authState").textContent = state.bearer
     ? `Signed in — access_token ${shortToken(state.bearer)}`
-    : "No access_token cookie found. Sign in to Udemy in this browser first.";
+    : "No access_token cookie found. Sign in to Course in this browser first.";
 }
 
 async function submit(infoOnly) {
   setBanner("");
   const courseUrl = $("courseUrl").value.trim();
   if (!parseCourseUrl(courseUrl)) {
-    setBanner("That does not look like a Udemy course URL.");
+    setBanner("That does not look like a Course course URL.");
     return;
   }
 
@@ -693,7 +693,7 @@ async function discardItem(it) {
     if (it.mode === "drm") await chrome.runtime.sendMessage({ type: "vv:remove", id: it.jobId });
     else if (it.mode === "hd") await skipHdEntry(it.jobId, it.index);
     else if (it.mode === "local") await cancelLocalFile(it.jobId, it.path);
-    else if (it.mode === "practicu") await chrome.runtime.sendMessage({ type: "practicu:remove", id: it.jobId });
+    else if (it.mode === "course") await chrome.runtime.sendMessage({ type: "course:remove", id: it.jobId });
   } catch { /* already gone */ }
   chrome.runtime.sendMessage({ type: "refresh-badge" }).catch(() => {});
   await refreshJobs();
@@ -710,7 +710,7 @@ async function discardCourse(rows) {
       if (it.mode === "drm") await chrome.runtime.sendMessage({ type: "vv:remove", id: it.jobId });
       else if (it.mode === "hd") { await cancelHdJob(it.jobId).catch(() => {}); await removeHdJob(it.jobId); }
       else if (it.mode === "local") { await cancelLocalJob(it.jobId).catch(() => {}); await removeLocalJob(it.jobId); }
-      else if (it.mode === "practicu") await chrome.runtime.sendMessage({ type: "practicu:remove", id: it.jobId });
+      else if (it.mode === "course") await chrome.runtime.sendMessage({ type: "course:remove", id: it.jobId });
     } catch { /* already gone */ }
   }
   chrome.runtime.sendMessage({ type: "refresh-badge" }).catch(() => {});
@@ -1073,7 +1073,7 @@ function wire() {
       }
     } catch { /* none */ }
     try {
-      const res = await chrome.runtime.sendMessage({ type: "practicu:clear" });
+      const res = await chrome.runtime.sendMessage({ type: "course:clear" });
       removed += (res && res.ok && res.data && res.data.removed) || 0;
     } catch { /* none */ }
     try { const res = await api("/api/jobs/clear", { method: "POST" }); removed += res.removed || 0; } catch { /* container off */ }

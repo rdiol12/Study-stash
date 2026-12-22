@@ -122,7 +122,7 @@
 
     const resp = await fetch(opts.licenseUrl, {
       method: "POST", body: signed, headers: opts.licenseHeaders || {},
-      credentials: "include", // send the browser's Udemy session (how the API auths)
+      credentials: "include", // send the browser's Course session (how the API auths)
     });
     if (!resp.ok) throw new Error("license server HTTP " + resp.status);
     let body = new Uint8Array(await resp.arrayBuffer());

@@ -445,7 +445,7 @@ export async function watchdogHdJobs({ graceMs = 600000 } = {}) {
     job.status = "error";
     job.current = null;
     job.error =
-      "Not started yet — open the Udemy Downloader tab and click Allow access.";
+      "Not started yet — open the Course Downloader tab and click Allow access.";
     changed = true;
   }
   if (changed) await writeJobs(jobs);

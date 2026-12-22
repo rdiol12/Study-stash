@@ -14,7 +14,7 @@ param(
     [string]$ExtensionId,
 
     [ValidatePattern('^[a-zA-Z0-9._-]+$')]
-    [string]$HostName = "com.udemy_bridge.host"
+    [string]$HostName = "com.study_stash.host"
 )
 
 $ErrorActionPreference = "Stop"

@@ -1,4 +1,4 @@
-// Course library + player. Mimics Udemy's layout: curriculum sidebar with
+// Course library + player. Mimics Course's layout: curriculum sidebar with
 // collapsible sections, a tick per watched lecture, resume at the saved
 // position, and per-video reset by unticking.
 //
@@ -9,7 +9,7 @@
 //
 // The library itself comes from disk (library.js): every folder in a library
 // root is a course and every loose video/audio file a one-item course, with
-// saved Udemy manifests matched onto the files actually there.
+// saved Course manifests matched onto the files actually there.
 
 import { nativeScan } from "./native.js";
 import { PlayReadyEmeManager } from "./playready-eme-manager.js";
@@ -20,7 +20,7 @@ import {
 const COURSES_KEY = "courses";
 const PROGRESS_KEY = "playerProgress";
 const SETTINGS_KEY = "playerSettings"; // speed/volume, persisted across videos + reloads
-const DONE_AT = 0.95; // Udemy ticks a lecture near the end, not only at 100%
+const DONE_AT = 0.95; // Course ticks a lecture near the end, not only at 100%
 
 const $ = (id) => document.getElementById(id);
 const video = $("video");
@@ -189,7 +189,7 @@ function renderLibrary() {
     card.className = "card";
 
     // thumbnail: a real frame from the first lecture once generated, like
-    // Udemy's course image; initials as the placeholder until then
+    // Course's course image; initials as the placeholder until then
     const thumb = document.createElement("div");
     thumb.className = "thumb";
     thumb.dataset.course = course.id;
@@ -353,7 +353,7 @@ async function openCourse(courseId) {
   await checkFileAccess(course);
   renderSections();
 
-  // resume exactly where the student stopped, like Udemy's "continue"
+  // resume exactly where the student stopped, like Course's "continue"
   const p = prog(courseId);
   const vids = flatVideos(course);
   const target = (p.last && vids.some((v) => keyOf(v) === p.last)) ? p.last : vids[0] && keyOf(vids[0]);
@@ -499,7 +499,7 @@ function renderSections() {
       if (playable) {
         tick.addEventListener("click", async (e) => {
           // the per-video reset: unticking clears both the check and the
-          // resume position, exactly like re-doing a lecture on Udemy
+          // resume position, exactly like re-doing a lecture on Course
           e.stopPropagation();
           ip.done = !ip.done;
           if (!ip.done) ip.t = 0;
@@ -513,7 +513,7 @@ function renderSections() {
       label.textContent = item.name;
       const sub = document.createElement("div");
       sub.className = "sub";
-      if (item.missing) sub.textContent = item.drm ? "Protected — watch on Udemy" : "Not downloaded";
+      if (item.missing) sub.textContent = item.drm ? "Protected — watch on Course" : "Not downloaded";
       else if (item.kind === "quiz") sub.textContent = "Quiz";
       else if (item.kind === "page") sub.textContent = "Page";
       else if (item.kind === "file") sub.textContent = "File";
@@ -526,7 +526,7 @@ function renderSections() {
 
       row.append(tick, label);
 
-      // Udemy-style: a 📎 badge on the lecture card, toggling its resources.
+      // Course-style: a 📎 badge on the lecture card, toggling its resources.
       let resWrap = null;
       if (item.resources && item.resources.length) {
         const badge = document.createElement("button");
@@ -832,7 +832,7 @@ video.addEventListener("timeupdate", () => {
 video.addEventListener("ended", () => {
   const ip = itemProg(state.courseId, state.playing);
   ip.done = true;
-  ip.t = 0; // next time, start from the top like Udemy does after completion
+  ip.t = 0; // next time, start from the top like Course does after completion
   saveProgress();
   renderSections();
   const autoplay = nextCancelledFor !== state.playing; // Cancel on the prompt stops it

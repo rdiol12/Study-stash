@@ -1,4 +1,4 @@
-// Injected on Udemy course pages. Talks to the service worker only -- it never
+// Injected on Course course pages. Talks to the service worker only -- it never
 // touches the API directly, so the token stays out of the page context.
 
 (() => {
@@ -96,7 +96,7 @@
       }
     </style>
     <div class="bar" part="bar">
-      <button id="dl" title="Queue this course in udemy-downloader">
+      <button id="dl" title="Queue this course in course-downloader">
         <span aria-hidden="true">⤓</span><span>Download course</span>
       </button>
       <button id="info" class="alt" title="List the curriculum without downloading">Info</button>

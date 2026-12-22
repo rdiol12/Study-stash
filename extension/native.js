@@ -8,7 +8,7 @@
 // length-prefixed JSON pipe, and pushing video through it as base64 would be
 // both slow and pointless when the file is already on disk.
 
-const HOST = "com.udemy_bridge.host";
+const HOST = "com.study_stash.host";
 
 function call(payload, timeoutMs = 120000) {
   return new Promise((resolve, reject) => {

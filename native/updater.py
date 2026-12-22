@@ -42,7 +42,7 @@ GITHUB = "rdiol12/Study-stash"
 STATE = os.path.join(REPO, ".update-state.json")
 # never written or deleted by a ZIP update, whatever the archive holds
 PROTECTED = [".update-state.json", "*.wvd", "*.prd", "native/ud_host.bat",
-             "native/com.udemy_bridge.host.json", ".git", ".git/*"]
+             "native/com.study_stash.host.json", ".git", ".git/*"]
 # GitHub allows 60 unauthenticated API calls an hour; the popup checks on open
 CHECK_CACHE_SECS = 300
 
@@ -104,7 +104,7 @@ def _status(fetch=True):
 # --- ZIP installs -------------------------------------------------------------
 
 def _http(url, accept="application/vnd.github+json"):
-    req = urllib.request.Request(url, headers={"User-Agent": "udemy-bridge-updater", "Accept": accept})
+    req = urllib.request.Request(url, headers={"User-Agent": "study-stash-updater", "Accept": accept})
     try:
         with urllib.request.urlopen(req, timeout=60) as res:
             return res.read()
