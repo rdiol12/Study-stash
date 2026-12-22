@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="popup.css" />
+    <title>Keyframe — DRM downloads</title>
+    <style>
+      body { width: auto; max-width: 820px; margin: 0 auto; padding: 16px; }
+      .bar { height: 8px; background: #e5e7eb; border-radius: 4px; overflow: hidden; }
+      .bar > span { display: block; height: 100%; background: #2563eb; width: 0; transition: width .3s; }
+      .job { border: 1px solid #e5e7eb; border-radius: 8px; padding: 10px; margin: 8px 0; }
+      .job .top { display: flex; justify-content: space-between; gap: 8px; }
+      .job .meta { font-size: 12px; color: #6b7280; margin: 4px 0; }
+      .st-done { color: #16a34a; } .st-failed { color: #b91c1c; } .st-running { color: #2563eb; }
+      .st-queued, .st-paused, .st-resolving { color: #a16207; }
+      .pills { display: flex; gap: 8px; flex-wrap: wrap; }
+      .muted { color: #6b7280; font-size: 12px; }
+      fieldset { border: 1px solid #e5e7eb; border-radius: 8px; margin: 10px 0; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>Keyframe</h1>
+      <span class="pills">
+        <span id="pBridge" class="pill pill-wait">bridge…</span>
+        <span id="pEngine" class="pill pill-wait">engine…</span>
+        <span id="pCdm" class="pill pill-wait">Widevine…</span>
+        <span id="pPlayReady" class="pill pill-wait">PlayReady service…</span>
+        <span id="pPlayReadyDevice" class="pill pill-wait">PlayReady device…</span>
+        <span id="pPlayReadySession" class="pill pill-wait">Session: closed / inactive</span>
+      </span>
+    </header>
+
+    <div id="banner" class="banner" hidden></div>
+
+    <section>
+      <div class="actions">
+        <button id="btnSetup" class="primary">Set up engine</button>
+        <button id="btnUpdate" class="secondary">Update engine</button>
+        <button id="btnCdm" class="secondary">Re-check CDM</button>
+        <label class="secondary" for="wvdFile" style="cursor:pointer">Load .wvd…</label>
+        <input id="wvdFile" type="file" accept=".wvd" hidden />
+      </div>
+      <p class="hint" id="setupHint">Standalone Widevine engine. Load a <code>.wvd</code> file here. PlayReady DASH uses your local pyplayready PRD device and the configured license-host allowlist.</p>
+      <p class="hint">PlayReady service endpoint: <code>http://127.0.0.1:7723/</code>. Service availability and pyplayready device validation are shown separately.</p>
+    </section>
+
+    <section>
+      <h2>Automatic stream capture</h2>
+      <p class="hint">Play a video in another tab. Study Stash watches for DASH/HLS manifests and license-request metadata in that tab; this panel updates automatically. It does not capture license bodies or decrypt content.</p>
+      <div class="actions">
+        <button id="btnCaptureRefresh" class="secondary">Refresh capture</button>
+        <button id="btnUseCapture" class="secondary" disabled>Use captured manifest</button>
+      </div>
+      <p id="captureStatus" class="muted">Waiting for a detected stream…</p>
+      <p id="captureDetails" class="muted"></p>
+    </section>
+
+    <section>
+      <h2>Microsoft PlayReady test file</h2>
+      <p class="hint">Select the official Microsoft test MP4, then run a license check against Microsoft’s fixed test endpoint. This verifies the PRD and pyplayready license exchange; content keys are not shown or saved.</p>
+      <label for="playReadyTestFile">Test MP4</label>
+      <input id="playReadyTestFile" type="file" accept="video/mp4,.mp4" />
+      <div class="actions"><button id="btnPlayReadyTest" class="secondary" disabled>Test Microsoft license</button></div>
+      <p id="playReadyTestStatus" class="muted">No test file selected.</p>
+      <div class="actions"><button id="btnEmeProbe" class="secondary" type="button">Run EME capability test</button></div>
+      <p id="emeProbeStatus" class="muted">EME capability test has not been run.</p>
+      <div id="emeProbeResults" class="muted" aria-live="polite"></div>
+      <p class="hint">Auto-load folder: <code>%LOCALAPPDATA%\\StudyStash\\PlayReady\\devices</code>. Copy a valid <code>.prd</code> file there; the next status refresh selects the newest valid device.</p>
+      <video id="playReadyTestVideo" controls playsinline style="display:none;width:100%;max-height:360px;background:#111"></video>
+    </section>
+
+    <fieldset>
+      <legend>Download</legend>
+      <label for="url">Stream / page URL</label>
+      <input id="url" type="url" placeholder="https://… .mpd / .m3u8 / page" />
+      <div class="grid2">
+        <div>
+          <label for="title">Title <span class="hint-inline">for the library card</span></label>
+          <input id="title" type="text" placeholder="My Movie" />
+        </div>
+        <div>
+          <label for="authHost">Auth from cookies of <span class="hint-inline">optional host</span></label>
+          <input id="authHost" type="text" placeholder="example.com" />
+        </div>
+      </div>
+      <label><input type="checkbox" id="drm" /> DRM protected (resolve keys first)</label>
+      <div id="drmOpts" hidden>
+        <label for="drmSystem">DRM system</label>
+        <select id="drmSystem">
+          <option value="auto">Auto-detect from DASH manifest</option>
+          <option value="widevine">Widevine</option>
+          <option value="playready">PlayReady (pyplayready)</option>
+        </select>
+        <label for="licenseUrl">License server URL</label>
+        <input id="licenseUrl" type="url" placeholder="https://…/license" />
+      </div>
+      <details>
+        <summary>Provider search (instead of a URL)</summary>
+        <div class="grid2">
+          <div><label for="service">Service</label><input id="service" type="text" placeholder="streamingcommunity" /></div>
+          <div><label for="search">Search</label><input id="search" type="text" placeholder="title to find" /></div>
+          <div><label for="season">Season</label><input id="season" type="text" placeholder="1 or 1-3 or *" /></div>
+          <div><label for="episode">Episode</label><input id="episode" type="text" placeholder="1 or * " /></div>
+        </div>
+      </details>
+      <div class="actions">
+        <button id="btnDownload" class="primary">Download</button>
+        <button id="btnWatch" class="secondary">Add to watchlist</button>
+      </div>
+    </fieldset>
+
+    <p class="hint">Downloads and their progress now live in the main extension popup — this page is just the DRM engine &amp; CDM setup.</p>
+
+    <script type="module" src="keyframe-ui.js"></script>
+  </body>
+</html>
