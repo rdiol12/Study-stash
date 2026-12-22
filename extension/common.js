@@ -362,7 +362,7 @@ async function queueLocal({ courseUrl, infoOnly }) {
     const hd = await startHdJob(plan, {
       ...opts,
       maxHeight: Number(prefs.quality) || 1080, // honor the Quality cap (else 1080p)
-      concurrency: Math.max(Number(prefs.hd_lanes) || 0, 2),
+      concurrency: Math.max(1, Number((await getSettings()).parallel) || Number(prefs.hd_lanes) || 3),
     });
     if (opts.captions || opts.assets || opts.quizzes) {
       // may be null when the filtered chapters contain no extras at all

@@ -208,7 +208,7 @@ export async function pumpLocalJob(jobId) {
   // `parallel`, or the popup's "Parallel lectures"/"Concurrent" fields).
   const { parallel } = await getSettings();
   const { prefs } = await getPrefs();
-  const want = Math.max(Number(parallel) || 0, Number(prefs.hd_lanes) || 0, 3);
+  const want = Math.max(1, Number(parallel) || Number(prefs.hd_lanes) || 3);
   const limit = Math.max(1, Math.min(12, want));
 
   const jobs = await readJobs();

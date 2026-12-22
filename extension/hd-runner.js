@@ -233,7 +233,7 @@ export async function runHdJob(jobId) {
   const settings = await getSettings();
   const nativeTarget = settings.nativeTarget; // set -> stream to disk, no chrome.downloads
   const { prefs } = await getPrefs();
-  setConcurrency(Math.min(12, Math.max(Number(settings.parallel) || 0, Number(prefs.hd_lanes) || 0, 1)));
+  setConcurrency(Math.min(12, Math.max(1, Number(settings.parallel) || Number(prefs.hd_lanes) || 3)));
   let ok = 0;
   let bad = 0;
 

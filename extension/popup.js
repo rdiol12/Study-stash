@@ -93,14 +93,19 @@ async function savePrefs() {
   for (const id of BOOLS) prefs[id] = $(id).checked;
   for (const id of VALUES) prefs[id] = $(id).value;
   await chrome.storage.local.set({ [PREFS_KEY]: prefs });
+  if (prefs.hd_lanes) {
+    const n = Math.max(1, Math.min(12, Number(prefs.hd_lanes) || 3));
+    await chrome.storage.local.set({ parallel: n });
+  }
 }
 
 async function restorePrefs() {
-  const stored = await chrome.storage.local.get(PREFS_KEY);
+  const stored = await chrome.storage.local.get([PREFS_KEY, "parallel"]);
   const prefs = stored[PREFS_KEY];
   if (!prefs) return;
   for (const id of BOOLS) if (id in prefs) $(id).checked = !!prefs[id];
   for (const id of VALUES) if (prefs[id] !== undefined && prefs[id] !== "") $(id).value = prefs[id];
+  if (stored.parallel) $("hd_lanes").value = stored.parallel;
 }
 
 function destLabel(rel) {

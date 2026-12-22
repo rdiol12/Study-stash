@@ -611,7 +611,7 @@ async function grabCourseCourse(courseUrl, tabId) {
   // Lecture parallelism is the "Parallel lectures" knob (hd_lanes) or the
   // options-page `parallel` (default 3); capped so many DRM decrypts don't OOM
   // the single offscreen document.
-  const lanes = Math.min(12, Math.max(Number(parallel) || 0, Number(prefs.hd_lanes) || 0, 1));
+  const lanes = Math.min(12, Math.max(1, Number(parallel) || Number(prefs.hd_lanes) || 3));
   setConcurrency(lanes); // cap TOTAL across the DRM + 1080p pools, not per-pool
 
   let next = 0, first = null;
