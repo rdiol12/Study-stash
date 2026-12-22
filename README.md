@@ -1,8 +1,152 @@
-# Study Stash
+<div align="center">
 
-A Chrome extension and native messaging host for studying browser media handling, DRM interoperability, and local media-library workflows.
+<img src="docs/assets/study-stash-banner.svg" alt="Study Stash" width="100%">
 
-## Disclaimer
+<br>
+
+[![License](https://img.shields.io/github/license/rdiol12/Study-stash?style=for-the-badge&color=blue)](LICENSE)
+[![Last Commit](https://img.shields.io/github/last-commit/rdiol12/Study-stash?style=for-the-badge&color=green)](https://github.com/rdiol12/Study-stash/commits/master)
+[![Issues](https://img.shields.io/github/issues/rdiol12/Study-stash?style=for-the-badge&color=orange)](https://github.com/rdiol12/Study-stash/issues)
+[![Stars](https://img.shields.io/github/stars/rdiol12/Study-stash?style=for-the-badge&color=yellow)](https://github.com/rdiol12/Study-stash/stargazers)
+
+<br>
+
+<a href="https://www.buymeacoffee.com/rdiol12" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="60" width="217"></a>
+
+*If my work helped you, a coffee keeps the next project coming.*
+
+<br>
+
+**A Chrome extension + native backend for studying browser media handling, DRM interoperability, and local media-library workflows.**
+
+</div>
+
+---
+
+## Features
+
+| | Feature | Description |
+|---|---|---|
+| :mag: | **Stream Detection** | Automatically detects HLS & DASH manifest requests from any course page |
+| :arrow_down: | **Download Engine** | Queue, monitor, and track media download jobs with progress |
+| :shield: | **Widevine Pipeline** | Full DASH/DRM download integration for Widevine-protected streams |
+| :key: | **PlayReady Pipeline** | Auto key acquisition via pyplayready CDM, download, decrypt & mux |
+| :musical_note: | **Audio + Video Muxing** | Automatic audio/video track assembly and muxing via ffmpeg |
+| :file_folder: | **Local File Handling** | Native helper for file operations beyond browser sandbox restrictions |
+| :books: | **Course Organization** | Keeps downloads organized and connected to your library |
+| :gear: | **Extensible** | Works with any site — global sniffer captures manifests & license URLs |
+
+## Architecture
+
+<div align="center">
+<img src="docs/assets/architecture.svg" alt="Architecture" width="90%">
+</div>
+
+<br>
+
+The extension detects media sources in the browser, the background worker coordinates jobs, the offscreen worker handles manifest/segment processing, and the native host performs local file operations and DRM key acquisition.
+
+## Screenshots
+
+<div align="center">
+<table>
+<tr>
+<td align="center"><img src="docs/images/popup.png" width="250"><br><sub>Extension Popup</sub></td>
+<td align="center"><img src="docs/images/browser-popup.png" width="250"><br><sub>Browser View</sub></td>
+<td align="center"><img src="docs/images/library.png" width="250"><br><sub>Library</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/player.png" width="250"><br><sub>Player</sub></td>
+<td align="center"><img src="docs/images/browser-page.png" width="250"><br><sub>Course Page</sub></td>
+<td></td>
+</tr>
+</table>
+</div>
+
+## Project Layout
+
+```
+Study-stash/
+├── extension/           # Chrome extension (UI, capture, jobs, DRM pipelines)
+│   ├── manifest.json    # Extension manifest (MV3)
+│   ├── background.js    # Service worker & job coordination
+│   ├── keyframe.js      # Download engine (Widevine + PlayReady routing)
+│   ├── sniffer.js       # Global stream & license URL capture
+│   ├── playready-auto.js# PlayReady auto-decrypt pipeline
+│   ├── popup.*          # Extension popup UI
+│   └── vendor/          # Third-party libraries
+├── native/              # Native messaging host
+│   ├── ud_host.py       # Main native host (download, decrypt, mux)
+│   ├── playready_license.py # PlayReady CDM license acquisition
+│   └── install.ps1      # Windows native host registration
+├── playready_decryptor.py # MPD parsing, decryption, verification
+├── tests/               # Python test suite
+├── docs/                # Documentation & assets
+└── server/              # Optional server component
+```
+
+## Getting Started
+
+1. **Clone** the repository
+2. **Install Python dependencies:**
+   ```
+   pip install -r requirements.txt
+   ```
+3. **Load the extension** — open `chrome://extensions`, enable Developer Mode, click "Load unpacked" and select the `extension/` folder
+4. **Register the native host** — run `native/install.ps1` in PowerShell
+5. **Configure** — open the extension options and set your download directory
+
+## How It Works
+
+```
+Browser Tab                Extension                    Native Host
+    │                         │                              │
+    ├─ plays stream ──────►   │                              │
+    │                    sniff manifest +                     │
+    │                    license URL                          │
+    │                         │                              │
+    │                    detect DRM type                      │
+    │                    (Widevine / PlayReady)               │
+    │                         │                              │
+    │                         ├── PlayReady ──────────────►  │
+    │                         │                         fetch MPD
+    │                         │                         extract PSSH
+    │                         │                         acquire keys (CDM)
+    │                         │                         download segments
+    │                         │                         decrypt (mp4decrypt)
+    │                         │                         mux audio+video
+    │                         │   ◄──────── done ───────────┤
+    │                         │                              │
+    │                    update job status                    │
+    │                    (done / failed)                      │
+```
+
+## Development & Tests
+
+```powershell
+# Run Python tests
+python -m pytest tests/ -q
+
+# Run JS tests
+node --experimental-default-type=module --test extension/playready-service.test.mjs
+node --experimental-default-type=module --test extension/playready-manager.test.mjs
+```
+
+## Requirements
+
+- **Windows 10/11**
+- **Python 3.10+** with `pyplayready`, `requests`
+- **Chrome** (Manifest V3)
+- **mp4decrypt** (Bento4) — place in `%LOCALAPPDATA%\StudyStash\bin\`
+- **ffmpeg** — on PATH or in StudyStash bin
+
+---
+
+<div align="center">
+
+## :warning: Disclaimer
+
+</div>
 
 > **This project is provided strictly for educational and research purposes only.**
 
@@ -26,6 +170,14 @@ By using, downloading, copying, or modifying this software, you acknowledge and 
 
 **If you do not agree with these terms, do not use this software.**
 
-## License
+---
 
-See [LICENSE](LICENSE) for details.
+<div align="center">
+
+[![License](https://img.shields.io/badge/License-See%20LICENSE-blue?style=flat-square)](LICENSE)
+
+<a href="https://www.buymeacoffee.com/rdiol12" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" height="45" width="162"></a>
+
+<sub>Study Stash — keep your learning materials together.</sub>
+
+</div>
