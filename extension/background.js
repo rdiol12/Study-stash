@@ -664,6 +664,7 @@ async function handleCourse(msg, sender) {
           url: stream.url, stream_type: stream.type, title: cleanTitle,
           headers: stream.headers, drm: stream.drm,
           license_url: stream.license_url, license_headers: stream.license_headers,
+          courseName: msg.courseName || null, videoIndex: msg.videoIndex || null,
         });
         if (res && res.id) tabDrmJobs.set(tabId, res.id);
         refreshBadge();
@@ -693,7 +694,7 @@ async function handleCourse(msg, sender) {
         try { if (COURSE_HOST.test(new URL(page).hostname)) referer = page; } catch { /* not a URL */ }
       }
       const title = msg.title || (sender && sender.tab && sender.tab.title) || "Course Lecture";
-      const res = await startCourseJob({ url, kind, title, referer, headers, tabId });
+      const res = await startCourseJob({ url, kind, title, referer, headers, tabId, courseName: msg.courseName || null, videoIndex: msg.videoIndex || null });
       refreshBadge();
       return res;
     }

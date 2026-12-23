@@ -119,10 +119,15 @@ chrome.runtime.onMessage.addListener((msg) => {
 async function downloadPlayReady(id, job, manifestLicenseUrl) {
   try {
     const { nativeTarget } = await getSettings();
-    const outDir = nativeTarget || null;
+    let outDir = nativeTarget || null;
+    if (outDir && job.courseName) {
+      outDir = outDir.replace(/[\\/]$/, "") + "/" + job.courseName;
+    }
     const licenseUrl = manifestLicenseUrl || job.license_url || undefined;
     const headerObj = { ...headersToObj(job.headers), ...headersToObj(job.license_headers) };
-    const filename = job.filename || job.moveRel || `${job.title || "video"}.mp4`;
+    const rawName = job.filename || job.moveRel || `${job.title || "video"}.mp4`;
+    const idx = job.videoIndex;
+    const filename = idx ? `${String(idx).padStart(2, "0")} - ${rawName}` : rawName;
     await saveJob({ id, status: "running", percent: 10, stage: "PlayReady: acquiring keys & downloading" });
     const result = await autoPlayReadyDecrypt({
       streamUrl: job.url,

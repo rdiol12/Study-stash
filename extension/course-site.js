@@ -40,6 +40,25 @@
     return "Course Lecture";
   }
 
+  function getCourseInfo() {
+    const info = { courseName: null, videoIndex: null };
+    try {
+      const parts = location.pathname.split("/").filter(Boolean);
+      if (parts.length >= 2) {
+        info.courseName = decodeURIComponent(parts[0]).replace(/-/g, " ");
+      }
+      const courseBase = "/" + parts[0] + "/";
+      const links = [...document.querySelectorAll('a[href^="' + courseBase + '"]')]
+        .map((a) => a.getAttribute("href"))
+        .filter((h, i, arr) => h !== courseBase && arr.indexOf(h) === i);
+      const cur = location.pathname;
+      for (let i = 0; i < links.length; i++) {
+        if (cur === links[i] || cur.endsWith(links[i])) { info.videoIndex = i + 1; break; }
+      }
+    } catch { /* best effort */ }
+    return info;
+  }
+
   let mounted = false;
   function mount() {
     if (mounted) return;
@@ -155,11 +174,14 @@
       note = { text: "Starting…", kind: "" };
       show(note.text, "");
       try {
+        const ci = getCourseInfo();
         const res = await chrome.runtime.sendMessage({
           type: "course:grab",
           title: titleEl.value.trim() || guessTitle(),
           pageUrl: location.href,
           streamUrl: domStreamUrl(),
+          courseName: ci.courseName,
+          videoIndex: ci.videoIndex,
         });
         if (!res) throw new Error("No response from the extension.");
         if (!res.ok) throw new Error(res.error || "could not start the download");

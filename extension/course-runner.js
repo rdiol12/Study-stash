@@ -73,14 +73,20 @@ function stamp() {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-/** An absolute path under <target>\\Course that does not exist yet, so two
+/** An absolute path under <target>\\<folder> that does not exist yet, so two
  *  lectures with the same page title never overwrite each other. */
-async function freeNativePath(target, name) {
-  const dir = target.replace(/[\/\\]+$/, "") + "\\" + FOLDER + "\\";
+async function freeNativePath(target, name, folder) {
+  const dir = target.replace(/[\/\\]+$/, "") + "\\" + (folder || FOLDER) + "\\";
   const cands = [`${dir}${name}.mp4`];
   for (let i = 2; i <= 20; i += 1) cands.push(`${dir}${name} (${i}).mp4`);
   const present = await nativeExists(cands);
   return cands.find((c) => !present[c]) || `${dir}${name} [${stamp()}].mp4`;
+}
+
+function numberedName(name, videoIndex) {
+  if (!videoIndex || videoIndex < 1) return name;
+  const pad = String(videoIndex).padStart(2, "0");
+  return `${pad} - ${name}`;
 }
 
 /** Wowza setups commonly check the Referer. A fetch from the extension cannot
@@ -146,7 +152,7 @@ function browserDownload(opts, onProgress) {
   });
 }
 
-async function runDirect(id, spec, titleName, nativeTarget) {
+async function runDirect(id, spec, titleName, nativeTarget, folder) {
   // a direct file has a real name of its own; prefer it over the generic title
   let name = titleName;
   if (name === "Course Lecture") {
@@ -157,7 +163,7 @@ async function runDirect(id, spec, titleName, nativeTarget) {
   }
   // without this the name guard lets the browser fall back to the URL's own
   // file name in the Downloads root, ignoring the Course folder
-  const filename = `${FOLDER}/${name}.mp4`;
+  const filename = `${folder || FOLDER}/${name}.mp4`;
   registerDownloadName(spec.url, filename);
   const item = await browserDownload(
     { url: spec.url, filename },
@@ -166,7 +172,7 @@ async function runDirect(id, spec, titleName, nativeTarget) {
   let output = item.filename;
   if (nativeTarget) {
     try {
-      const dest = await freeNativePath(nativeTarget, name);
+      const dest = await freeNativePath(nativeTarget, name, folder);
       await nativeMove(item.filename, dest);
       output = dest;
     } catch (err) {
@@ -176,7 +182,7 @@ async function runDirect(id, spec, titleName, nativeTarget) {
   return { output, bytes: item.fileSize || item.totalBytes || 0 };
 }
 
-async function runHls(id, spec, name, nativeTarget) {
+async function runHls(id, spec, name, nativeTarget, folder) {
   await ensureOffscreen();
   let res;
   try {
@@ -192,7 +198,7 @@ async function runHls(id, spec, name, nativeTarget) {
     await saveJob({ id, percent: 96, stage: "saving" });
     let output;
     if (res.bytesId && nativeTarget) {
-      const dest = await freeNativePath(nativeTarget, name);
+      const dest = await freeNativePath(nativeTarget, name, folder);
       let offset = 0;
       await nativeWriteFile(dest, async () => {
         const c = await chrome.runtime.sendMessage({ target: "offscreen", type: "bytes-chunk", bytesId: res.bytesId, offset });
@@ -204,7 +210,7 @@ async function runHls(id, spec, name, nativeTarget) {
     } else {
       // no folder set: blob via chrome.downloads; the stamp keeps same-titled
       // lectures apart because the name guard saves registered names as-is
-      const filename = `${FOLDER}/${name} [${stamp()}].mp4`;
+      const filename = `${folder || FOLDER}/${name} [${stamp()}].mp4`;
       registerDownloadName(res.blobUrl, filename);
       const item = await browserDownload({ url: res.blobUrl, filename });
       output = item.filename || filename;
@@ -216,10 +222,10 @@ async function runHls(id, spec, name, nativeTarget) {
   }
 }
 
-async function runDash(id, spec, name, nativeTarget) {
+async function runDash(id, spec, name, nativeTarget, folder) {
   await saveJob({ id, percent: 5, stage: "downloading DASH" });
   if (!nativeTarget) throw new Error("DASH downloads require a Save-to folder — set one in the popup (Browse button).");
-  const dest = await freeNativePath(nativeTarget, name);
+  const dest = await freeNativePath(nativeTarget, name, folder);
   const headers = (spec.headers || []).filter((h) => /^(cookie|referer|origin|user-agent):/i.test(h));
   const res = await nativeDashDownload({
     url: spec.url,
@@ -237,11 +243,13 @@ async function run(id, spec) {
     if (!cur || cur.status === "cancelled") return;
     await saveJob({ id, status: "running" });
     const { nativeTarget } = await getSettings();
-    const name = safeName(spec.title);
+    const rawName = safeName(spec.title);
+    const name = numberedName(rawName, spec.videoIndex);
+    const folder = spec.courseName || FOLDER;
     let out;
-    if (spec.kind === "mp4") out = await runDirect(id, spec, name, nativeTarget);
-    else if (spec.kind === "dash") out = await runDash(id, spec, name, nativeTarget);
-    else out = await runHls(id, spec, name, nativeTarget);
+    if (spec.kind === "mp4") out = await runDirect(id, spec, name, nativeTarget, folder);
+    else if (spec.kind === "dash") out = await runDash(id, spec, name, nativeTarget, folder);
+    else out = await runHls(id, spec, name, nativeTarget, folder);
     await saveJob({ id, status: "done", percent: 100, stage: "", finished: Date.now(), ...out });
     try {
       chrome.notifications.create({
@@ -273,6 +281,7 @@ export async function startCourseJob(spec) {
   await saveJob({
     id, status: "queued", percent: 0, url: spec.url, kind: spec.kind,
     title: safeName(spec.title), tabId: spec.tabId, createdAt: Date.now(),
+    courseName: spec.courseName || null, videoIndex: spec.videoIndex || null,
   }, { create: true });
   run(id, spec).catch(() => {});
   return { id };

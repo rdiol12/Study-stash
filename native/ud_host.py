@@ -677,6 +677,35 @@ def _ensure_playready_keys(keys_path, pssh_b64, license_url, headers):
         return False
 
 
+def _cleanup_work_dir(work_dir, out_dir, muxed_path, final_outputs):
+    """Remove temp segments, assembled tracks, and intermediate files after a successful mux."""
+    import shutil
+    keep = set()
+    if muxed_path:
+        keep.add(os.path.normpath(muxed_path))
+    for p in (final_outputs or []):
+        keep.add(os.path.normpath(p))
+    out_norm = os.path.normpath(out_dir)
+    for entry in os.listdir(out_norm):
+        full = os.path.join(out_norm, entry)
+        if os.path.normpath(full) in keep:
+            continue
+        if os.path.isdir(full):
+            shutil.rmtree(full, ignore_errors=True)
+        elif entry.endswith((".meta.json", ".m4s", ".init.mp4")):
+            try:
+                os.remove(full)
+            except OSError:
+                pass
+    for name in ("video.mp4", "audio.mp4"):
+        p = os.path.join(out_norm, name)
+        if os.path.isfile(p) and os.path.normpath(p) not in keep:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
 def op_playready_download_and_decrypt(msg):
     """End-to-end: download a DASH/HLS/MP4 stream URL and decrypt it with saved PlayReady keys.
 
@@ -805,6 +834,9 @@ def op_playready_download_and_decrypt(msg):
                     duration_ok = False
                 if d_ok and duration_ok:
                     muxed_path = str(mux_target)
+
+        if muxed_path or final_outputs:
+            _cleanup_work_dir(work_dir, out_dir, muxed_path, final_outputs)
 
         return {
             "ok": bool(muxed_path or final_outputs),
