@@ -672,7 +672,8 @@ def _ensure_playready_keys(keys_path, pssh_b64, license_url, headers):
             "headers": headers or {},
         })
         return result.get("accepted") is True
-    except Exception:
+    except Exception as exc:
+        _ensure_playready_keys._last_error = str(exc)
         return False
 
 
@@ -694,8 +695,9 @@ def op_playready_download_and_decrypt(msg):
     license_url = msg.get("licenseUrl") or None
     if not isinstance(stream_url, str) or not stream_url.startswith(("http://", "https://")):
         raise ValueError("streamUrl must be an HTTP(S) URL")
-    if not isinstance(out_dir, str) or not out_dir.strip():
-        raise ValueError("outDir must be a non-empty directory path")
+    if not out_dir or not isinstance(out_dir, str) or not out_dir.strip():
+        out_dir = os.path.join(os.path.expanduser("~"), "Videos", "StudyStash")
+        os.makedirs(out_dir, exist_ok=True)
     if not isinstance(headers, dict):
         raise ValueError("headers must be an object")
 
@@ -719,8 +721,21 @@ def op_playready_download_and_decrypt(msg):
         # Auto-extract PlayReady PSSH and license URL from the manifest
         manifest_pssh = pd.extract_playready_pssh(mpd_xml)
         manifest_la = pd.extract_playready_la_url(mpd_xml)
-        effective_license = license_url or manifest_la
+        # Prefer the sniffer URL (license_url) when it targets the same host as the
+        # manifest LA_URL — the sniffer URL carries session-specific query parameters
+        # (e.g. CustomData2) that the bare manifest URL lacks.
+        if license_url and manifest_la:
+            from urllib.parse import urlparse
+            sniffer_host = urlparse(license_url).hostname or ""
+            manifest_host = urlparse(manifest_la).hostname or ""
+            if sniffer_host == manifest_host:
+                effective_license = license_url
+            else:
+                effective_license = manifest_la
+        else:
+            effective_license = license_url or manifest_la
         effective_pssh = manifest_pssh
+
 
         # Acquire keys from the pyplayready CDM if we don't have them yet
         if not os.path.isfile(keys_path) or os.path.getsize(keys_path) < 10:
@@ -728,10 +743,11 @@ def op_playready_download_and_decrypt(msg):
                 _ensure_playready_keys(keys_path, effective_pssh, effective_license, headers)
 
         if not os.path.isfile(keys_path):
+            detail = getattr(_ensure_playready_keys, "_last_error", None)
             raise RuntimeError(
                 "No PlayReady keys available. "
                 + ("Manifest had no PlayReady PSSH — provide PSSH and license URL manually." if not effective_pssh
-                   else "Could not acquire keys — check the license URL and PlayReady CDM setup.")
+                   else ("license server " + detail if detail else "Could not acquire keys — check the license URL and PlayReady CDM setup."))
             )
 
         mpd_out = work_dir / "_mpd_assembled"
@@ -864,6 +880,47 @@ def op_playready_close(msg):
         raise RuntimeError("pyplayready did not confirm session closure")
     return {"closed": True, "sessionId": session_id}
 
+def op_dash_download(msg):
+    """Download a clear (non-DRM) DASH stream using ffmpeg."""
+    import subprocess
+    from pathlib import Path
+    import playready_decryptor as pd
+
+    url = msg.get("url", "").strip()
+    output = normalise(msg.get("output", ""))
+    referer = msg.get("referer", "").strip()
+    extra_headers = msg.get("headers", [])
+    if not url:
+        raise ValueError("no DASH URL provided")
+    if not output:
+        raise ValueError("no output path provided")
+
+    os.makedirs(os.path.dirname(output), exist_ok=True)
+
+    hdr_lines = []
+    if referer:
+        hdr_lines.append(f"Referer: {referer}")
+    for h in (extra_headers or []):
+        name = h.split(":", 1)[0].strip().lower()
+        if name == "referer" and referer:
+            continue
+        hdr_lines.append(h)
+
+    ff = pd.resolve_tool("ffmpeg")
+    cmd = [ff, "-y"]
+    if hdr_lines:
+        cmd += ["-headers", "\r\n".join(hdr_lines) + "\r\n"]
+    cmd += ["-i", url, "-c", "copy", "-movflags", "+faststart", output]
+
+    result = subprocess.run(cmd, capture_output=True, text=True, timeout=30 * 60)
+    if result.returncode != 0:
+        err = (result.stderr or "").strip().split("\n")[-1] if result.stderr else "ffmpeg failed"
+        raise RuntimeError(f"ffmpeg exited {result.returncode}: {err}")
+
+    size = Path(output).stat().st_size if Path(output).exists() else 0
+    return {"output": output, "size": size}
+
+
 HANDLERS = {
     "ping": lambda msg: {"version": VERSION, "python": sys.version.split()[0]},
     "playready-status": op_playready_status,
@@ -881,6 +938,7 @@ HANDLERS = {
     "mkdir": op_mkdir,
     "move": op_move,
     "exists": op_exists,
+    "dash-download": op_dash_download,
     "write-begin": lambda msg: op_write_begin(msg),
     "write-chunk": lambda msg: op_write_chunk(msg),
     "write-end": lambda msg: op_write_end(msg),

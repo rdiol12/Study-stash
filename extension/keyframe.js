@@ -9,7 +9,7 @@
 
 import { registerDownloadName } from "./name-guard.js";
 import { getSettings, setCourseRoot } from "./common.js";
-import { nativeWriteFile } from "./native.js";
+import { nativeWriteFile, nativeDashDownload } from "./native.js";
 import { autoPlayReadyDecrypt } from "./playready-auto.js";
 import { acquireSlot, releaseSlot } from "./gate.js";
 import "./wvcdm.js"; // runs its IIFE -> self.WVCDM in the service worker (the
@@ -119,10 +119,9 @@ chrome.runtime.onMessage.addListener((msg) => {
 async function downloadPlayReady(id, job, manifestLicenseUrl) {
   try {
     const { nativeTarget } = await getSettings();
-    const outDir = nativeTarget || undefined;
-    if (!outDir) throw new Error("Set a download folder in Options — the native PlayReady pipeline needs an output directory.");
-    const licenseUrl = job.license_url || manifestLicenseUrl || undefined;
-    const headerObj = headersToObj(job.headers);
+    const outDir = nativeTarget || null;
+    const licenseUrl = manifestLicenseUrl || job.license_url || undefined;
+    const headerObj = { ...headersToObj(job.headers), ...headersToObj(job.license_headers) };
     const filename = job.filename || job.moveRel || `${job.title || "video"}.mp4`;
     await saveJob({ id, status: "running", percent: 10, stage: "PlayReady: acquiring keys & downloading" });
     const result = await autoPlayReadyDecrypt({
@@ -141,6 +140,26 @@ async function downloadPlayReady(id, job, manifestLicenseUrl) {
       throw new Error(result?.detail || result?.errorCode || "PlayReady download+decrypt failed");
     }
   } catch (err) {
+    if (job.url && /\.mpd(\?|$)/i.test(job.url)) {
+      try {
+        await saveJob({ id, status: "running", percent: 10, stage: "DRM license failed — trying clear DASH download" });
+        const { nativeTarget } = await getSettings();
+        const outDir = nativeTarget || undefined;
+        if (outDir) {
+          const filename = job.filename || job.moveRel || `${job.title || "video"}.mp4`;
+          const output = outDir.replace(/[\\/]$/, "") + "/" + filename;
+          const refHeader = (job.headers || []).find((h) => /^referer:/i.test(h));
+          const referer = refHeader ? refHeader.slice(refHeader.indexOf(":") + 1).trim() : "";
+          const result = await nativeDashDownload({ url: job.url, output, referer, headers: job.headers || [] });
+          if (result && result.ok) {
+            await saveJob({ id, status: "done", percent: 100, output: result.output || output, bytes: null });
+            emit("job.completed", { id, job_id: id, output: result.output || output, title: job.title });
+            if (!job.course) await registerCompleted({ job_id: id, output: result.output || output, title: job.title }).catch(() => {});
+            return { id };
+          }
+        }
+      } catch { /* fallback also failed, report original error */ }
+    }
     await saveJob({ id, status: "failed", error: err.message });
     emit("job.failed", { id, error: err.message });
   }
@@ -175,8 +194,21 @@ async function download(job) {
       return downloadPlayReady(id, job, parsed.playReadyLicenseUrl);
     }
     const wvd = await getWvd();
-    if (!wvd) throw new Error("no Widevine CDM — load your .wvd in the Keyframe panel");
-    const licUrl = job.license_url || parsed.licenseUrl;
+    if (!wvd) {
+      if (parsed.playReadyPsshBox) {
+        releaseSlot();
+        return downloadPlayReady(id, job, parsed.playReadyLicenseUrl);
+      }
+      throw new Error("no Widevine CDM — load your .wvd in the Keyframe panel");
+    }
+    // For Widevine, prefer the manifest's Widevine-specific license URL.
+    // The sniffer URL may point to a PlayReady server if the browser uses PlayReady.
+    let licUrl = parsed.licenseUrl || job.license_url;
+    const snifferIsPlayReady = job.license_url && /playready/i.test(job.license_url);
+    if (snifferIsPlayReady && !parsed.licenseUrl && parsed.playReadyPsshBox) {
+      releaseSlot();
+      return downloadPlayReady(id, job, parsed.playReadyLicenseUrl);
+    }
     if (!licUrl) throw new Error("no license URL (not in manifest and none supplied)");
     if (!parsed.psshInit) throw new Error("no Widevine PSSH found in the DASH manifest");
     // The browser-native Widevine path keeps provider cookies in the service worker.

@@ -38,7 +38,8 @@
     },
     {
       "matches": [
-        "*://*.courseplatform.com/*"
+        "*://*.courseplatform.com/*",
+        "*://*.practicu.com/*"
       ],
       "js": [
         "course-site.js"

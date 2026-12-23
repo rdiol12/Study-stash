@@ -8,12 +8,12 @@
 // fallback URL for a direct <video src>, and the button.
 
 (() => {
-  if (!/(^|\.)course\.com$/i.test(location.hostname)) return;
+  if (!/(^|\.)course\.com$/i.test(location.hostname) && !/(^|\.)practicu\.com$/i.test(location.hostname)) return;
   if (window.__courseBridge) return;
   window.__courseBridge = true;
 
   const isPlayerPage = () => location.pathname.toLowerCase().includes("/home/wowzaplayer");
-  const STREAM_RE = /\.(m3u8|mp4)(\?|$)/i;
+  const STREAM_RE = /\.(m3u8|mp4|mpd)(\?|$)/i;
 
   /** A direct media URL on the page, if the player uses a plain <video src>. */
   function domStreamUrl() {

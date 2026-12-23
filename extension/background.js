@@ -633,7 +633,8 @@ async function grabCourseCourse(courseUrl, tabId) {
   return { queued: jobs.length, skipped, first, lanes };
 }
 
-const COURSE_HOST = /(^|\.)course\.com$/i;
+const COURSE_HOST = /(^|\.)(course\.com|practicu\.com)$/i;
+const tabDrmJobs = new Map();
 
 /** Course ops from the on-page bar (and the popup's discard/clear). The
  *  stream is the playlist the sniffer saw on the sender's tab; a direct
@@ -643,39 +644,56 @@ async function handleCourse(msg, sender) {
   switch (msg.type) {
     case "course:status": {
       if (tabId == null) return { has: false, job: null };
+      const stream = await streamForTab(tabId);
       const hls = await hlsForTab(tabId);
-      const job = (await listCourseJobs()).find((j) => j.tabId === tabId) || null;
-      return { has: !!hls, job };
+      const has = !!(stream && stream.url) || !!hls;
+      let job = (await listCourseJobs()).find((j) => j.tabId === tabId) || null;
+      if ((!job || !["running", "queued"].includes(job.status)) && tabDrmJobs.has(tabId)) {
+        const dj = await vv.Keyframe.job(tabDrmJobs.get(tabId));
+        if (dj) job = dj;
+      }
+      return { has, job };
     }
     case "course:grab": {
       if (tabId == null) throw new Error("no tab to grab");
-      const hls = await hlsForTab(tabId);
-      let url = hls && hls.url;
-      let kind = "hls";
+      const stream = await streamForTab(tabId);
+      if (stream && stream.url && stream.drm) {
+        const title = msg.title || (sender && sender.tab && sender.tab.title) || "Course Lecture";
+        const cleanTitle = (title || "").split(/[|\-\u2013\u2014\xb7\u2022]/)[0].trim() || "Course Lecture";
+        const res = await vv.Keyframe.download({
+          url: stream.url, stream_type: stream.type, title: cleanTitle,
+          headers: stream.headers, drm: stream.drm,
+          license_url: stream.license_url, license_headers: stream.license_headers,
+        });
+        if (res && res.id) tabDrmJobs.set(tabId, res.id);
+        refreshBadge();
+        return res;
+      }
+      let url = null, kind = "hls", headers = [];
+      if (stream && stream.url && stream.type === "dash") {
+        url = stream.url; kind = "dash"; headers = stream.headers || [];
+      }
+      if (!url) {
+        const hls = await hlsForTab(tabId);
+        if (hls && hls.url) { url = hls.url; kind = "hls"; headers = hls.headers || []; }
+      }
       if (!url && typeof msg.streamUrl === "string" && /^https?:\/\//i.test(msg.streamUrl)) {
         if (/\.m3u8(\?|$)/i.test(msg.streamUrl)) url = msg.streamUrl;
         else if (/\.mp4(\?|$)/i.test(msg.streamUrl)) { url = msg.streamUrl; kind = "mp4"; }
+        else if (/\.mpd(\?|$)/i.test(msg.streamUrl)) { url = msg.streamUrl; kind = "dash"; }
       }
       if (!url) {
-        // DASH is out of scope here: say so instead of asking for another play
-        const other = await streamForTab(tabId);
-        if (other && other.type === "dash") {
-          throw new Error(other.drm
-            ? "This lecture appears to be DRM-protected, so it cannot be downloaded."
-            : "This lecture uses a DASH stream, which Course downloads do not support.");
-        }
-        throw new Error("No stream detected yet — press play for a moment, then press Download.");
+        throw new Error("No stream detected yet \u2014 press play for a moment, then press Download.");
       }
-      // Referer the player itself sent, else the player page
       let referer = "";
-      const sent = ((hls && hls.headers) || []).find((h) => /^referer:/i.test(h));
+      const sent = headers.find((h) => /^referer:/i.test(h));
       if (sent) referer = sent.slice(sent.indexOf(":") + 1).trim();
       if (!referer) {
         const page = msg.pageUrl || (sender && sender.url) || "";
         try { if (COURSE_HOST.test(new URL(page).hostname)) referer = page; } catch { /* not a URL */ }
       }
       const title = msg.title || (sender && sender.tab && sender.tab.title) || "Course Lecture";
-      const res = await startCourseJob({ url, kind, title, referer, tabId });
+      const res = await startCourseJob({ url, kind, title, referer, headers, tabId });
       refreshBadge();
       return res;
     }

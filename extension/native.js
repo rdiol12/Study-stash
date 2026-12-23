@@ -140,3 +140,6 @@ export const nativePlayReadyDownloadAndDecrypt = ({
     { op: "playready-download-and-decrypt", streamUrl, outDir, filename, headers, licenseUrl, resume },
     30 * 60 * 1000
   );
+
+export const nativeDashDownload = ({ url, output, referer = "", headers = [] }) =>
+  call({ op: "dash-download", url, output, referer, headers }, 30 * 60 * 1000);

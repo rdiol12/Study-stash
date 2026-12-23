@@ -7,7 +7,7 @@
 // chrome.downloads. Nothing here touches the DRM engine.
 
 import { getSettings } from "./common.js";
-import { nativeWriteFile, nativeExists, nativeMove } from "./native.js";
+import { nativeWriteFile, nativeExists, nativeMove, nativeDashDownload } from "./native.js";
 import { acquireSlot, releaseSlot } from "./gate.js";
 import { registerDownloadName } from "./name-guard.js";
 
@@ -216,6 +216,20 @@ async function runHls(id, spec, name, nativeTarget) {
   }
 }
 
+async function runDash(id, spec, name, nativeTarget) {
+  await saveJob({ id, percent: 5, stage: "downloading DASH" });
+  if (!nativeTarget) throw new Error("DASH downloads require a Save-to folder — set one in the popup (Browse button).");
+  const dest = await freeNativePath(nativeTarget, name);
+  const headers = (spec.headers || []).filter((h) => /^(cookie|referer|origin|user-agent):/i.test(h));
+  const res = await nativeDashDownload({
+    url: spec.url,
+    output: dest,
+    referer: spec.referer || "",
+    headers,
+  });
+  return { output: res.output || dest, bytes: res.size || 0 };
+}
+
 async function run(id, spec) {
   await acquireSlot(); // same global cap as the other download pools
   try {
@@ -224,9 +238,10 @@ async function run(id, spec) {
     await saveJob({ id, status: "running" });
     const { nativeTarget } = await getSettings();
     const name = safeName(spec.title);
-    const out = spec.kind === "mp4"
-      ? await runDirect(id, spec, name, nativeTarget)
-      : await runHls(id, spec, name, nativeTarget);
+    let out;
+    if (spec.kind === "mp4") out = await runDirect(id, spec, name, nativeTarget);
+    else if (spec.kind === "dash") out = await runDash(id, spec, name, nativeTarget);
+    else out = await runHls(id, spec, name, nativeTarget);
     await saveJob({ id, status: "done", percent: 100, stage: "", finished: Date.now(), ...out });
     try {
       chrome.notifications.create({
