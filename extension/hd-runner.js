@@ -23,21 +23,37 @@ async function writeJobs(jobs) {
   await chrome.storage.local.set({ [HD_KEY]: jobs.slice(0, MAX_KEPT) });
 }
 
-async function patchJob(jobId, patch) {
-  const jobs = await readJobs();
-  const idx = jobs.findIndex((j) => j.id === jobId);
-  if (idx === -1) return null;
-  jobs[idx] = { ...jobs[idx], ...patch };
-  await writeJobs(jobs);
-  return jobs[idx];
+// Every read-modify-write of hdJobs goes through this Web Lock: parallel lanes,
+// progress ticks and the popup (a separate context) all rewrite the whole array.
+// fn mutates `jobs` in place; returning NO_WRITE skips the write. Not reentrant.
+const NO_WRITE = Symbol("no-write");
+function mutate(fn) {
+  return navigator.locks.request(HD_KEY, async () => {
+    const jobs = await readJobs();
+    const out = await fn(jobs);
+    if (out === NO_WRITE) return null;
+    await writeJobs(jobs);
+    return out;
+  });
 }
 
-async function patchEntry(jobId, index, patch) {
-  const jobs = await readJobs();
-  const job = jobs.find((j) => j.id === jobId);
-  if (!job || !job.entries[index]) return;
-  job.entries[index] = { ...job.entries[index], ...patch };
-  await writeJobs(jobs);
+function patchJob(jobId, patch) {
+  return mutate((jobs) => {
+    const idx = jobs.findIndex((j) => j.id === jobId);
+    if (idx === -1) return NO_WRITE;
+    jobs[idx] = { ...jobs[idx], ...patch };
+    return jobs[idx];
+  });
+}
+
+function patchEntry(jobId, index, patch) {
+  return mutate((jobs) => {
+    const job = jobs.find((j) => j.id === jobId);
+    if (!job || !job.entries[index]) return NO_WRITE;
+    if (job.entries[index].state === "cancelled") return NO_WRITE; // skipped by the user
+    job.entries[index] = { ...job.entries[index], ...patch };
+    return true;
+  });
 }
 
 function notify(title, message) {
@@ -181,11 +197,16 @@ function downloadBlobUrl(blobUrl, path) {
 }
 
 /** Progress pushed from the worker, which cannot write storage itself. */
-export async function applyProgress(p) {
-  const jobs = await readJobs();
+export function applyProgress(p) {
+  return mutate((jobs) => applyProgressTo(jobs, p));
+}
+
+function applyProgressTo(jobs, p) {
   const job = jobs.find((j) => j.id === p.jobId);
-  if (!job) return;
+  if (!job) return NO_WRITE;
   const entry = job.entries[p.index];
+  // a tick that arrives after the lecture finished must not reopen it
+  if (entry && entry.state !== "active") return NO_WRITE;
   // progress lives on the entry: with parallel lanes there is no single
   // "current" lecture, and the file list shows each one's own bar
   if (entry) {
@@ -209,16 +230,7 @@ export async function applyProgress(p) {
   if (p.segTotal) job.segPerLecture = p.segTotal;
   const done = job.entries.filter((e) => e.state === "complete").length;
   job.segDoneTotal = done * (job.segPerLecture || 0) + (p.segDone || 0);
-  await writeJobs(jobs);
-}
-
-/** The per-lecture loop. Runs in the service worker; each round trip to the
- *  worker also keeps this context alive. */
-let claimLock = Promise.resolve();
-function withClaimLock(fn) {
-  const run = claimLock.then(fn, fn);
-  claimLock = run.then(() => {}, () => {});
-  return run;
+  return true;
 }
 
 /**
@@ -238,14 +250,12 @@ export async function runHdJob(jobId) {
   let bad = 0;
 
   const claim = () =>
-    withClaimLock(async () => {
-      const jobs = await readJobs();
+    mutate((jobs) => {
       const job = jobs.find((j) => j.id === jobId);
-      if (!job || job.cancelRequested || job.status === "cancelled") return null;
+      if (!job || job.cancelRequested || job.status === "cancelled") return NO_WRITE;
       const i = job.entries.findIndex((e) => e.state === "pending");
-      if (i === -1) return null;
+      if (i === -1) return NO_WRITE;
       job.entries[i] = { ...job.entries[i], state: "active" };
-      await writeJobs(jobs);
       return { i, entry: job.entries[i] };
     });
 
@@ -399,9 +409,7 @@ export async function startHdJob(plan, opts = {}) {
     entries,
   };
 
-  const jobs = await readJobs();
-  jobs.unshift(job);
-  await writeJobs(jobs);
+  await mutate((jobs) => { jobs.unshift(job); });
 
   const worker = await ensureOffscreen();
   if (!worker.ok) {
@@ -418,13 +426,15 @@ export async function startHdJob(plan, opts = {}) {
 
 /** Restart the driver for a job left running (e.g. the worker was reloaded). */
 export async function resumeHdJobs() {
-  const jobs = await readJobs();
-  const running = jobs.find((j) => j.status === "running");
+  const running = await mutate((jobs) => {
+    const job = jobs.find((j) => j.status === "running");
+    if (!job) return NO_WRITE;
+    job.entries = job.entries.map((e) =>
+      e.state === "active" ? { ...e, state: "pending" } : e
+    );
+    return job;
+  });
   if (!running) return null;
-  running.entries = running.entries.map((e) =>
-    e.state === "active" ? { ...e, state: "pending" } : e
-  );
-  await writeJobs(jobs);
   const worker = await ensureOffscreen();
   if (!worker.ok) return null;
   runHdJob(running.id).then(() => finishHdJob(running.id)).catch(() => {});
@@ -437,19 +447,20 @@ export async function resumeHdJobs() {
  * healthy workers mid-job.
  */
 export async function watchdogHdJobs({ graceMs = 600000 } = {}) {
-  const jobs = await readJobs();
-  let changed = false;
-  for (const job of jobs) {
-    if (job.status !== "running" || job.startedAt) continue;
-    if (Date.now() - (job.created || 0) < graceMs) continue;
-    job.status = "error";
-    job.current = null;
-    job.error =
-      "Not started yet — open the Course Downloader tab and click Allow access.";
-    changed = true;
-  }
-  if (changed) await writeJobs(jobs);
-  return changed;
+  const stuck = (job) =>
+    job.status === "running" && !job.startedAt && Date.now() - (job.created || 0) >= graceMs;
+  if (!(await readJobs()).some(stuck)) return false; // runs on every poll: stay off the lock
+  return !!(await mutate((jobs) => {
+    const hit = jobs.filter(stuck);
+    if (!hit.length) return NO_WRITE;
+    for (const job of hit) {
+      job.status = "error";
+      job.current = null;
+      job.error =
+        "Not started yet — open the Course Downloader tab and click Allow access.";
+    }
+    return true;
+  }));
 }
 
 /** Move a finished HD course to its final home via the native helper. The
@@ -472,9 +483,7 @@ export async function relocateFinishedHdJob(jobId, target) {
   const to = target.replace(/[\/]+$/, "") + "\\" + courseDirName;
 
   const res = await nativeMove(from, to);
-  job.relocated = to;
-  job.movedFiles = res.moved;
-  await writeJobs(jobs);
+  await patchJob(jobId, { relocated: to, movedFiles: res.moved });
   // moved off the download folder — clear their browser download-history rows
   for (const e of job.entries) {
     if (e.downloadId) { try { await chrome.downloads.erase({ id: e.downloadId }); } catch { /* gone */ } }
@@ -525,33 +534,35 @@ export async function hdJobStatus(jobId) {
 }
 
 export async function cancelHdJob(jobId) {
-  const jobs = await readJobs();
-  const job = jobId
-    ? jobs.find((j) => j.id === jobId)
-    : jobs.find((j) => j.status === "running");
-  if (!job) return false;
-  job.cancelRequested = true;
-  job.status = "cancelled";
-  job.current = null;
-  await writeJobs(jobs);
-  return true;
+  return !!(await mutate((jobs) => {
+    const job = jobId
+      ? jobs.find((j) => j.id === jobId)
+      : jobs.find((j) => j.status === "running");
+    if (!job) return NO_WRITE;
+    job.cancelRequested = true;
+    job.status = "cancelled";
+    job.current = null;
+    return true;
+  }));
 }
 
 /** Skip one lecture without stopping the job. */
 export async function skipHdEntry(jobId, index) {
-  const jobs = await readJobs();
-  const job = jobs.find((j) => j.id === jobId);
-  if (!job || !job.entries[index]) return false;
-  if (job.entries[index].state === "complete") return false;
-  job.entries[index] = {
-    ...job.entries[index],
-    state: "cancelled",
-    reason: "skipped by you",
-  };
-  await writeJobs(jobs);
+  const skipped = await mutate((jobs) => {
+    const job = jobs.find((j) => j.id === jobId);
+    if (!job || !job.entries[index]) return NO_WRITE;
+    if (job.entries[index].state === "complete") return NO_WRITE;
+    job.entries[index] = {
+      ...job.entries[index],
+      state: "cancelled",
+      reason: "skipped by you",
+    };
+    return true;
+  });
+  if (!skipped) return false;
   // if it's the one in flight, stop its fetches
   try {
-    await chrome.runtime.sendMessage({ target: "offscreen", type: "hls-cancel" });
+    await chrome.runtime.sendMessage({ target: "offscreen", type: "hls-cancel", jobId, index });
   } catch {
     /* not running */
   }
@@ -559,6 +570,10 @@ export async function skipHdEntry(jobId, index) {
 }
 
 export async function removeHdJob(jobId) {
-  const jobs = await readJobs();
-  await writeJobs(jobs.filter((j) => j.id !== jobId));
+  await mutate((jobs) => {
+    const idx = jobs.findIndex((j) => j.id === jobId);
+    if (idx === -1) return NO_WRITE;
+    jobs.splice(idx, 1);
+    return true;
+  });
 }

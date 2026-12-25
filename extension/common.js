@@ -72,7 +72,7 @@ export async function api(path, { method = "GET", body } = {}) {
 }
 
 // Mirrors extract_course_name() in main.py so we send a URL it can parse.
-const COURSE_RE = /^https?:\/\/([A-Za-z0-9-]+)\.course\.com\/course(?:\/draft)*\/([A-Za-z0-9_-]+)/i;
+const COURSE_RE = /^https?:\/\/([A-Za-z0-9-]+)\.courseplatform\.com\/course(?:\/draft)*\/([A-Za-z0-9_-]+)/i;
 
 export function parseCourseUrl(url) {
   const m = COURSE_RE.exec(url || "");
@@ -234,9 +234,9 @@ async function prepareQuizzes(plan, portal) {
         assessments,
       };
       const html = template
-        .replace("%%TITLE%%", quiz.quizTitle)
+        .replace("%%TITLE%%", () => quiz.quizTitle)
         // \\u003c keeps a "</script>" inside quiz content from ending the tag
-        .replace("%%QUIZ_JSON%%", JSON.stringify(data).replace(/</g, "\\u003c"));
+        .replace("%%QUIZ_JSON%%", () => JSON.stringify(data).replace(/</g, "\\u003c"));
       quiz.dataUrl = textToDataUrl(html, "text/html;charset=utf-8");
     } catch (err) {
       quiz.unsupported = err.message;

@@ -26,7 +26,7 @@ MAX_JOBS = max(1, int(os.environ.get("UD_MAX_JOBS", "1")))
 LOG_CAP = max(200, int(os.environ.get("UD_LOG_CAP", "4000")))
 PORT = int(os.environ.get("UD_PORT", "8787"))
 
-COURSE_URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+\.course\.com/[^\s]*$")
+COURSE_URL_RE = re.compile(r"^https://[A-Za-z0-9.-]+\.courseplatform\.com/[^\s]*$")
 LANG_RE = re.compile(r"^(all|[A-Za-z]{2}(?:[-_][A-Za-z0-9]{2,8})?)$")
 CHAPTER_RE = re.compile(r"^[0-9]+(?:-[0-9]+)?(?:,[0-9]+(?:-[0-9]+)?)*$")
 ORIGIN_RE = re.compile(r"^(chrome-extension://[a-z]{32}|moz-extension://[0-9a-f-]+)$")

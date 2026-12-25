@@ -340,10 +340,13 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   }
 
   if (msg.type === "hls-cancel") {
-    // cancel one build, or all of them when no index is given
+    // cancel one build, every build of one job (no index), or all (neither)
     let n = 0;
     for (const [k, ctx] of builds) {
-      if (msg.index === undefined || k === keyOf(msg.jobId, msg.index)) {
+      const hit = msg.index !== undefined ? k === keyOf(msg.jobId, msg.index)
+        : msg.jobId != null ? k.startsWith(`${msg.jobId}:`)
+        : true;
+      if (hit) {
         ctx.cancelled = true;
         n += 1;
       }

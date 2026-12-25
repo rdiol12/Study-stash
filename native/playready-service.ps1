@@ -97,6 +97,7 @@ if (Test-Service) {
 }
 
 New-Item -ItemType Directory -Force -Path $devicesDir | Out-Null
+Write-Host "@@STEP 1/6 Checking Python and the virtual environment"
 if (-not (Test-Path -LiteralPath (Join-Path $venvDir "Scripts\python.exe"))) {
     $python = Get-Command python.exe -ErrorAction SilentlyContinue
     if (-not $python) { $python = Get-Command py.exe -ErrorAction SilentlyContinue }
@@ -135,6 +136,7 @@ $venvPython = Join-Path $venvDir "Scripts\python.exe"
 $cli = Join-Path $venvDir "Scripts\pyplayready.exe"
 
 if ($Action -eq "Install") {
+    Write-Host "@@STEP 2/6 Downloading and installing pyplayready"
     & $venvPython -m pip install --upgrade pip
     if ($LASTEXITCODE -ne 0) { throw "pip upgrade failed." }
 
@@ -145,6 +147,7 @@ if ($Action -eq "Install") {
 
 # Let pyplayready parse and validate the complete device file. A PRD\x03
 # signature alone is not evidence that the container, certificates, or keys are valid.
+Write-Host "@@STEP 3/6 Validating the device file"
 $validation = & $venvPython -c "import sys; from pyplayready.device import Device; d = Device.load(sys.argv[1]); print('pyplayready parsed device:', d.get_name(), 'security level:', d.security_level)" $source 2>&1
 if ($LASTEXITCODE -ne 0) {
     $detail = ($validation | Out-String).Trim()
@@ -164,6 +167,7 @@ if ([IO.Path]::GetFullPath($source) -ne [IO.Path]::GetFullPath($deviceTarget)) {
 
 # Generate a per-install secret. It is written only to this user's local config;
 # it is never embedded in extension source or printed to the console.
+Write-Host "@@STEP 4/6 Writing the local configuration"
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 $secretBytes = New-Object byte[] 36
 $rng.GetBytes($secretBytes)
@@ -213,6 +217,7 @@ if (-not (Test-Path -LiteralPath $cli)) {
     throw "pyplayready CLI was not installed at the expected path: $cli"
 }
 
+Write-Host "@@STEP 5/6 Starting the local service"
 $arguments = 'serve "' + $configPath + '" -h 127.0.0.1 -p ' + $Port
 $startParams = @{
     FilePath = $cli
@@ -250,6 +255,7 @@ if (-not $ready) {
     throw "pyplayready did not become healthy at $baseUrl. Check $stderrPath. $details"
 }
 
+Write-Host "@@STEP 6/6 Installed and running"
 Write-Host "pyplayready is running at $baseUrl" -ForegroundColor Green
 Write-Host "Device name: $deviceName"
 Write-Host "Device copy: $deviceTarget"

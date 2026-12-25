@@ -9,6 +9,9 @@
 
 **A Chrome extension + native backend for studying browser media handling, DRM interoperability, and local media-library workflows.**
 
+[![Download latest](https://img.shields.io/github/v/release/rdiol12/Study-stash?label=download&style=flat-square)](https://github.com/rdiol12/Study-stash/releases/latest/download/Study-stash.zip)
+[![Total downloads](https://img.shields.io/github/downloads/rdiol12/Study-stash/total?label=downloads&style=flat-square)](https://github.com/rdiol12/Study-stash/releases)
+
 </div>
 
 ---

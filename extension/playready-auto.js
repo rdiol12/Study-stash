@@ -18,6 +18,7 @@ export async function autoPlayReadyDecrypt({
   videosDir = null,
   outDir = null,
   resume = true,
+  onProgress = null,
 }) {
   if (pssh && licenseUrl) {
     await nativePlayReadyLicense({ pssh, licenseUrl, headers });
@@ -30,6 +31,7 @@ export async function autoPlayReadyDecrypt({
       headers,
       licenseUrl: licenseUrl || null,
       resume,
+      onProgress,
     });
   }
   return nativePlayReadyDecrypt({ videosDir, outDir, resume });

@@ -22,6 +22,10 @@ async function writeJobs(jobs) {
   await chrome.storage.local.set({ [JOBS_KEY]: jobs.slice(0, MAX_JOBS_KEPT) });
 }
 
+// Serialises read-modify-writes of localJobs across the service worker and the
+// popup; without it two pumps can each start the same queued file. Not reentrant.
+const locked = (fn) => navigator.locks.request(JOBS_KEY, fn);
+
 /** Flatten a plan into concrete download items, honouring the UI options. */
 export function flattenPlan(plan, opts = {}) {
   const items = [];
@@ -191,9 +195,11 @@ export async function startLocalJob(plan, opts = {}) {
     maxHeight: plan.stats.maxHeight,
     entries,
   };
-  const jobs = await readJobs();
-  jobs.unshift(job);
-  await writeJobs(jobs);
+  await locked(async () => {
+    const jobs = await readJobs();
+    jobs.unshift(job);
+    await writeJobs(jobs);
+  });
   await pumpLocalJob(jobId);
   return job;
 }
@@ -210,7 +216,10 @@ export async function pumpLocalJob(jobId) {
   const { prefs } = await getPrefs();
   const want = Math.max(1, Number(parallel) || Number(prefs.hd_lanes) || 3);
   const limit = Math.max(1, Math.min(12, want));
+  return locked(() => pumpLocked(jobId, limit));
+}
 
+async function pumpLocked(jobId, limit) {
   const jobs = await readJobs();
   const job = jobs.find((j) => j.id === jobId);
   if (!job) return 0;
@@ -272,7 +281,10 @@ export async function localJobStatus(jobId) {
     if (entry.state === "complete" && !entry.downloadId) {
       // written straight to disk by the helper (e.g. a converted .srt caption)
       counts.complete += 1;
-      files.push({ path: entry.path, state: "complete", received: 0, total: 0 });
+      const size = entry.bytes || 0;
+      bytes += size;
+      total += size;
+      files.push({ path: entry.path, state: "complete", received: size, total: size });
       continue;
     }
     const [live] = await chrome.downloads.search({ id: entry.downloadId });
@@ -343,9 +355,19 @@ export async function cancelLocalFile(jobId, path) {
  * browser download folder. The absolute download root is only knowable from a
  * real DownloadItem, so it is derived by stripping the known relative path.
  */
+const relocating = new Set();
 export async function relocateFinishedJob(jobId, target) {
-  const jobs = await readJobs();
-  const job = jobs.find((j) => j.id === jobId);
+  if (relocating.has(jobId)) return null; // the poll and onChanged both finalize
+  relocating.add(jobId);
+  try {
+    return await relocateOnce(jobId, target);
+  } finally {
+    relocating.delete(jobId);
+  }
+}
+
+async function relocateOnce(jobId, target) {
+  const job = (await readJobs()).find((j) => j.id === jobId);
   if (!job || job.relocated || !target) return null;
 
   const done = job.entries.find((e) => e.downloadId && e.state !== "skipped");
@@ -362,17 +384,44 @@ export async function relocateFinishedJob(jobId, target) {
   const to = target.replace(/[\/]+$/, "") + "\\" + job.courseTitle;
 
   const res = await nativeMove(from, to);
-  job.relocated = to;
-  job.movedFiles = res.moved;
-  await writeJobs(jobs);
-  // files were moved off the download folder — clear their browser history rows
+
+  // Freeze each entry's outcome before its download record goes: status is
+  // otherwise read live from chrome.downloads, and an erased record reads as failed.
+  const outcome = new Map();
   for (const e of job.entries) {
-    if (e.downloadId) { try { await chrome.downloads.erase({ id: e.downloadId }); } catch { /* gone */ } }
+    if (!e.downloadId) continue;
+    let live = null;
+    try { [live] = await chrome.downloads.search({ id: e.downloadId }); } catch { /* gone */ }
+    if (live && live.state === "complete") {
+      outcome.set(e.downloadId, { state: "complete", bytes: live.fileSize || live.totalBytes || 0 });
+    } else {
+      outcome.set(e.downloadId, { state: "error", reason: (live && live.error) || "download record gone" });
+    }
+  }
+  await locked(async () => {
+    const jobs = await readJobs();
+    const cur = jobs.find((j) => j.id === jobId);
+    if (!cur) return;
+    cur.relocated = to;
+    cur.movedFiles = res.moved;
+    cur.entries = cur.entries.map((e) => {
+      const o = outcome.get(e.downloadId);
+      if (!o) return e;
+      const { downloadId, ...rest } = e;
+      return { ...rest, ...o, relocated: true };
+    });
+    await writeJobs(jobs);
+  });
+  // files were moved off the download folder — clear their browser history rows
+  for (const id of outcome.keys()) {
+    try { await chrome.downloads.erase({ id }); } catch { /* gone */ }
   }
   return res;
 }
 
 export async function removeLocalJob(jobId) {
-  const jobs = await readJobs();
-  await writeJobs(jobs.filter((j) => j.id !== jobId));
+  await locked(async () => {
+    const jobs = await readJobs();
+    await writeJobs(jobs.filter((j) => j.id !== jobId));
+  });
 }

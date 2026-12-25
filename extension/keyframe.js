@@ -9,7 +9,8 @@
 
 import { registerDownloadName } from "./name-guard.js";
 import { getSettings, setCourseRoot } from "./common.js";
-import { nativeWriteFile, nativeDashDownload } from "./native.js";
+import { nativeWriteFile, nativeDashDownload, nativeCdmScan } from "./native.js";
+import { installPlayReady, clearStaleInstallState } from "./playready-install.js";
 import { autoPlayReadyDecrypt } from "./playready-auto.js";
 import { acquireSlot, releaseSlot } from "./gate.js";
 import "./wvcdm.js"; // runs its IIFE -> self.WVCDM in the service worker (the
@@ -40,8 +41,20 @@ function emit(event, payload) { for (const fn of listeners) { try { fn(event, pa
 // packaged files, but never an arbitrary folder on disk).
 async function getWvd() {
   const stored = (await chrome.storage.local.get(WVD_KEY))[WVD_KEY];
-  if (stored) return stored;
-  return importBundledWvd();
+  if (stored && !stored.auto) return stored; // loaded by hand in the UI: wins
+  return (await importFolderWvd(stored)) || stored || importBundledWvd();
+}
+/** Any *.wvd in extension/cdm (newest wins). An extension cannot list its own
+ *  folder, so the native helper does the looking. */
+async function importFolderWvd(stored) {
+  try {
+    const { wvd } = await nativeCdmScan();
+    if (!wvd || !wvd.b64 || atob(wvd.b64).slice(0, 3) !== "WVD") return null;
+    if (stored && stored.name === wvd.name && stored.mtime === wvd.mtime) return stored;
+    const rec = { b64: wvd.b64, name: wvd.name, mtime: wvd.mtime, auto: true, at: Date.now() };
+    await chrome.storage.local.set({ [WVD_KEY]: rec });
+    return rec;
+  } catch { return null; } // helper not installed
 }
 async function importBundledWvd() {
   try {
@@ -50,10 +63,25 @@ async function importBundledWvd() {
     const buf = new Uint8Array(await res.arrayBuffer());
     if (buf.length < 4 || String.fromCharCode(buf[0], buf[1], buf[2]) !== "WVD") return null;
     let bin = ""; for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
-    const rec = { b64: btoa(bin), name: "device.wvd (bundled)", at: Date.now() };
+    const rec = { b64: btoa(bin), name: "device.wvd (bundled)", auto: true, at: Date.now() };
     await chrome.storage.local.set({ [WVD_KEY]: rec });
     return rec;
   } catch { return null; }
+}
+/** Load whatever device files sit in extension/cdm: the .wvd into the Widevine
+ *  engine, and the .prd into pyplayready (first time: a full install). */
+export async function syncCdmFolder() {
+  await clearStaleInstallState();
+  const stored = (await chrome.storage.local.get(WVD_KEY))[WVD_KEY];
+  if (!stored || stored.auto) await importFolderWvd(stored);
+  let scan;
+  try { scan = await nativeCdmScan(); } catch { return null; }
+  const prd = scan.prd;
+  if (prd && !prd.installed && prd.b64) {
+    installPlayReady({ name: prd.name, prdBase64: prd.b64 })
+      .catch((err) => { console.warn("PlayReady auto-install failed:", err && err.message); });
+  }
+  return scan;
 }
 export async function setWvd(b64, name) {
   if (!b64) { await chrome.storage.local.remove(WVD_KEY); return { ok: true, cleared: true }; }
@@ -69,6 +97,9 @@ let writeChain = Promise.resolve();
 function saveJob(patch) {
   const run = async () => {
     const jobs = await allJobs();
+    // only a creating save (it carries createdAt) may add a job: a late progress
+    // tick or failure must not bring back one the user removed
+    if (!jobs[patch.id] && patch.createdAt == null) return null;
     jobs[patch.id] = { ...(jobs[patch.id] || {}), ...patch };
     await chrome.storage.local.set({ [JOBS_KEY]: jobs });
     emit("job.updated", jobs[patch.id]);
@@ -77,6 +108,43 @@ function saveJob(patch) {
   const result = writeChain.then(run, run);
   writeChain = result.catch(() => {});
   return result;
+}
+async function isCancelled(id) {
+  await writeChain; // a cancel may still be queued
+  const cur = (await allJobs())[id];
+  return !cur || cur.status === "cancelled";
+}
+async function failJob(id, err) {
+  if (await isCancelled(id)) return; // the user's cancel stands; it is not a failure
+  await saveJob({ id, status: "failed", error: err.message });
+  emit("job.failed", { id, error: err.message });
+}
+/** True only when the manifest carries no DRM signalling, so a plain copy is playable. */
+async function manifestIsClear(job) {
+  try {
+    const res = await fetch(job.url, { headers: headersToObj(job.headers), credentials: "include" });
+    if (!res.ok) return false;
+    return !/<(?:\w+:)?ContentProtection\b/i.test(await res.text());
+  } catch { return false; }
+}
+/** Where a native download lands: course jobs keep their course/chapter folders. */
+function nativePlacement(job, nativeTarget) {
+  const base = nativeTarget ? nativeTarget.replace(/[\\/]+$/, "") : null;
+  const rel = String(job.moveRel || "").replace(/\\/g, "/").split("/").filter(Boolean);
+  if (rel.length > 1) {
+    return {
+      outDir: base ? [base, ...rel.slice(0, -1)].join("\\") : null,
+      filename: rel[rel.length - 1],
+      courseRoot: base ? `${base}\\${rel[0]}` : null,
+    };
+  }
+  const rawName = String(job.filename || job.moveRel || `${job.title || "video"}.mp4`).replace(/\\/g, "/").split("/").pop();
+  const idx = job.videoIndex;
+  return {
+    outDir: base && job.courseName ? `${base}\\${job.courseName}` : base,
+    filename: idx ? `${String(idx).padStart(2, "0")} - ${rawName}` : rawName,
+    courseRoot: null,
+  };
 }
 
 // --------------------------------------------------------------- offscreen + download
@@ -107,7 +175,8 @@ function downloadBlob(url, filename) {
 // relay fine-grained offscreen progress to job listeners
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg && msg.type === "hls-progress" && String(msg.jobId || "").startsWith("drm-")) {
-    const percent = msg.segTotal ? Math.round((100 * msg.segDone) / msg.segTotal) : undefined;
+    // the last 10% belongs to the save-to-disk step
+    const percent = msg.segTotal ? Math.round((90 * msg.segDone) / msg.segTotal) : undefined;
     // persist so the popup (which reads storage) shows a moving bar; don't touch
     // status here, so a late tick can't resurrect a finished job.
     saveJob({ id: msg.jobId, stage: msg.stage, bytes: msg.bytes, ...(percent != null ? { percent } : {}) }).catch(() => {});
@@ -117,18 +186,21 @@ chrome.runtime.onMessage.addListener((msg) => {
 /** Route a PlayReady-protected stream through the native host pipeline:
  *  pyplayready CDM acquires keys, Python downloads + mp4decrypt decrypts. */
 async function downloadPlayReady(id, job, manifestLicenseUrl) {
+  let settled = false;
+  const onProgress = (p) => {
+    if (settled) return;
+    const patch = { id };
+    if (p.stage) patch.stage = `PlayReady: ${p.stage}`;
+    if (p.percent != null) patch.percent = Math.max(1, Math.min(99, p.percent));
+    if (p.bytes != null) patch.bytes = p.bytes;
+    saveJob(patch).catch(() => {});
+  };
   try {
     const { nativeTarget } = await getSettings();
-    let outDir = nativeTarget || null;
-    if (outDir && job.courseName) {
-      outDir = outDir.replace(/[\\/]$/, "") + "/" + job.courseName;
-    }
+    const { outDir, filename, courseRoot } = nativePlacement(job, nativeTarget);
     const licenseUrl = manifestLicenseUrl || job.license_url || undefined;
     const headerObj = { ...headersToObj(job.headers), ...headersToObj(job.license_headers) };
-    const rawName = job.filename || job.moveRel || `${job.title || "video"}.mp4`;
-    const idx = job.videoIndex;
-    const filename = idx ? `${String(idx).padStart(2, "0")} - ${rawName}` : rawName;
-    await saveJob({ id, status: "running", percent: 10, stage: "PlayReady: acquiring keys & downloading" });
+    await saveJob({ id, status: "running", percent: 1, stage: "PlayReady: acquiring keys & downloading" });
     const result = await autoPlayReadyDecrypt({
       streamUrl: job.url,
       licenseUrl: licenseUrl || null,
@@ -136,37 +208,49 @@ async function downloadPlayReady(id, job, manifestLicenseUrl) {
       outDir,
       filename,
       resume: true,
+      onProgress,
     });
+    settled = true;
     if (result && result.ok) {
       await saveJob({ id, status: "done", percent: 100, output: result.output || result.outputs?.[0], bytes: null });
       emit("job.completed", { id, job_id: id, output: result.output, title: job.title });
-      if (!job.course) await registerCompleted({ job_id: id, output: result.output, title: job.title }).catch(() => {});
+      if (job.course && courseRoot) await setCourseRoot(job.course, courseRoot).catch(() => {});
+      else if (!job.course) await registerCompleted({ job_id: id, output: result.output, title: job.title }).catch(() => {});
     } else {
       throw new Error(result?.detail || result?.errorCode || "PlayReady download+decrypt failed");
     }
   } catch (err) {
-    if (job.url && /\.mpd(\?|$)/i.test(job.url)) {
+    settled = true;
+    // A plain copy of protected content "succeeds" but is unplayable.
+    if (job.url && /\.mpd(\?|$)/i.test(job.url) && !(await isCancelled(id)) && (await manifestIsClear(job))) {
       try {
-        await saveJob({ id, status: "running", percent: 10, stage: "DRM license failed — trying clear DASH download" });
+        await saveJob({ id, status: "running", percent: 1, stage: "No DRM in the manifest — plain DASH download" });
         const { nativeTarget } = await getSettings();
-        const outDir = nativeTarget || undefined;
+        const { outDir, filename, courseRoot } = nativePlacement(job, nativeTarget);
         if (outDir) {
-          const filename = job.filename || job.moveRel || `${job.title || "video"}.mp4`;
-          const output = outDir.replace(/[\\/]$/, "") + "/" + filename;
+          const output = `${outDir}\\${filename}`;
           const refHeader = (job.headers || []).find((h) => /^referer:/i.test(h));
           const referer = refHeader ? refHeader.slice(refHeader.indexOf(":") + 1).trim() : "";
-          const result = await nativeDashDownload({ url: job.url, output, referer, headers: job.headers || [] });
+          let dashDone = false;
+          const result = await nativeDashDownload({
+            url: job.url, output, referer, headers: job.headers || [],
+            onProgress: (p) => {
+              if (dashDone || p.percent == null) return;
+              saveJob({ id, percent: Math.max(1, Math.min(99, p.percent)), bytes: p.bytes }).catch(() => {});
+            },
+          });
+          dashDone = true;
           if (result && result.ok) {
             await saveJob({ id, status: "done", percent: 100, output: result.output || output, bytes: null });
             emit("job.completed", { id, job_id: id, output: result.output || output, title: job.title });
-            if (!job.course) await registerCompleted({ job_id: id, output: result.output || output, title: job.title }).catch(() => {});
+            if (job.course && courseRoot) await setCourseRoot(job.course, courseRoot).catch(() => {});
+            else if (!job.course) await registerCompleted({ job_id: id, output: result.output || output, title: job.title }).catch(() => {});
             return { id };
           }
         }
       } catch { /* fallback also failed, report original error */ }
     }
-    await saveJob({ id, status: "failed", error: err.message });
-    emit("job.failed", { id, error: err.message });
+    await failJob(id, err);
   }
   return { id };
 }
@@ -175,6 +259,11 @@ async function downloadPlayReady(id, job, manifestLicenseUrl) {
  *  license_headers, title, filename, maxHeight}. Returns {id}. */
 async function download(job) {
   const id = job.job_id || `drm-${Date.now()}-${++seq}`;
+  if (job.enqueued) {
+    // cancelled or removed while it waited in the queue
+    const cur = (await allJobs())[id];
+    if (!cur || cur.status !== "queued") return { id };
+  }
   await saveJob({ id, status: "running", percent: 0, title: job.title, url: job.url,
     course: job.course, filename: job.filename, moveRel: job.moveRel, createdAt: Date.now() });
   const requestedPlayReady = String(job.drm || "").toLowerCase() === "playready";
@@ -182,6 +271,13 @@ async function download(job) {
     return downloadPlayReady(id, job);
   }
   await acquireSlot(); // global cap shared with the 1080p pool
+  let holdsSlot = true;
+  const handOffToPlayReady = (licenseUrl) => {
+    releaseSlot(); // the native pipeline does not use the offscreen pool
+    holdsSlot = false;
+    return downloadPlayReady(id, job, licenseUrl);
+  };
+  let res = null;
   try {
     await ensureOffscreen();
     if (job.stream_type === "hls" || /\.m3u8(?:\?|$)/i.test(job.url || "")) {
@@ -194,28 +290,28 @@ async function download(job) {
     if (!parsed || !parsed.ok) throw new Error((parsed && parsed.error) || "could not parse the manifest");
     const playReady = String(job.drm || "").toLowerCase() === "auto" &&
       !parsed.psshInit && !!parsed.playReadyPsshBox;
-    if (playReady) {
-      releaseSlot();
-      return downloadPlayReady(id, job, parsed.playReadyLicenseUrl);
-    }
+    if (playReady) return handOffToPlayReady(parsed.playReadyLicenseUrl);
     const wvd = await getWvd();
     if (!wvd) {
-      if (parsed.playReadyPsshBox) {
-        releaseSlot();
-        return downloadPlayReady(id, job, parsed.playReadyLicenseUrl);
-      }
+      if (parsed.playReadyPsshBox) return handOffToPlayReady(parsed.playReadyLicenseUrl);
       throw new Error("no Widevine CDM — load your .wvd in the Keyframe panel");
     }
     // For Widevine, prefer the manifest's Widevine-specific license URL.
     // The sniffer URL may point to a PlayReady server if the browser uses PlayReady.
+    // Mint the license token only now: it is short-lived, and this job may have
+    // waited a long time for its slot.
+    if (job.refreshLicense) {
+      const fresh = await job.refreshLicense().catch(() => null);
+      if (fresh) job.license_url = fresh;
+    }
     let licUrl = parsed.licenseUrl || job.license_url;
     const snifferIsPlayReady = job.license_url && /playready/i.test(job.license_url);
     if (snifferIsPlayReady && !parsed.licenseUrl && parsed.playReadyPsshBox) {
-      releaseSlot();
-      return downloadPlayReady(id, job, parsed.playReadyLicenseUrl);
+      return handOffToPlayReady(parsed.playReadyLicenseUrl);
     }
     if (!licUrl) throw new Error("no license URL (not in manifest and none supplied)");
     if (!parsed.psshInit) throw new Error("no Widevine PSSH found in the DASH manifest");
+    if (await isCancelled(id)) throw new Error("cancelled");
     // The browser-native Widevine path keeps provider cookies in the service worker.
     const result = await self.WVCDM.widevineKeys({
       wvd: self.WVCDM.b64ToU8(wvd.b64),
@@ -225,12 +321,16 @@ async function download(job) {
     });
     const keys = result.keys || [];
     if (!keys.length) throw new Error("license returned no content keys");
+    const keysByKid = {};
+    for (const k of keys) keysByKid[k.kid] = k.key;
     // 3. download + decrypt + mux in the offscreen document
-    const res = await chrome.runtime.sendMessage({
+    if (await isCancelled(id)) throw new Error("cancelled");
+    res = await chrome.runtime.sendMessage({
       target: "offscreen", type: "drm-decrypt", jobId: id, index: 0,
       video: parsed.video, audio: parsed.audio, keysByKid, headers: job.headers || [],
     });
     if (!res || !res.ok) throw new Error((res && res.error) || "decrypt/mux failed");
+    if (await isCancelled(id)) throw new Error("cancelled");
     const filename = sanitizeName(job.filename || `${job.title || "video"}.mp4`);
     const { nativeTarget } = await getSettings();
 
@@ -244,7 +344,7 @@ async function download(job) {
         const c = await chrome.runtime.sendMessage({ target: "offscreen", type: "bytes-chunk", bytesId: res.bytesId, offset });
         if (!c || !c.ok) throw new Error((c && c.error) || "failed to read decrypted bytes");
         offset = c.next;
-        if (res.size) saveJob({ id, percent: Math.min(99, Math.round((100 * offset) / res.size)) }).catch(() => {});
+        if (res.size) saveJob({ id, stage: "saving", percent: Math.min(99, 90 + Math.round((9 * offset) / res.size)) }).catch(() => {});
         return c.b64 || null; // "" ends the stream
       };
       await nativeWriteFile(dest, getNextChunk);
@@ -254,10 +354,6 @@ async function download(job) {
       downloadId = await downloadBlob(res.blobUrl, filename);
       try { const [live] = await chrome.downloads.search({ id: downloadId }); finalPath = live ? live.filename : filename; } catch { finalPath = filename; }
     }
-    // free the buffered bytes + any fallback blob URL in the offscreen
-    chrome.runtime.sendMessage({ target: "offscreen", type: "bytes-free", bytesId: res.bytesId }).catch(() => {});
-    chrome.runtime.sendMessage({ target: "offscreen", type: "hls-revoke", blobUrl: res.blobUrl }).catch(() => {});
-
     await saveJob({ id, status: "done", percent: 100, bytes: res.size, height: res.height, output: finalPath, downloadId });
     emit("job.completed", { id, job_id: id, output: finalPath, title: job.title });
     // Course course flow: the manifest already holds one course card with every
@@ -275,10 +371,14 @@ async function download(job) {
       await registerCompleted({ job_id: id, output: finalPath, title: job.title }).catch(() => {});
     }
   } catch (err) {
-    await saveJob({ id, status: "failed", error: err.message });
-    emit("job.failed", { id, error: err.message });
+    await failJob(id, err);
   } finally {
-    releaseSlot();
+    // free the buffered bytes + any fallback blob URL in the offscreen, on failure too
+    if (res && res.ok) {
+      chrome.runtime.sendMessage({ target: "offscreen", type: "bytes-free", bytesId: res.bytesId }).catch(() => {});
+      chrome.runtime.sendMessage({ target: "offscreen", type: "hls-revoke", blobUrl: res.blobUrl }).catch(() => {});
+    }
+    if (holdsSlot) releaseSlot();
   }
   return { id };
 }
@@ -293,6 +393,16 @@ export const Keyframe = {
   setWvd,
   resolve: async (payload) => ({ status: "done", id: `drm-${Date.now()}-${++seq}`, ...payload }),
   download,
+  /** Register jobs as "queued" up front so the whole batch shows in the stack
+   *  before its lanes reach them. Mutates each job with its id. */
+  enqueue: async (jobs) => {
+    for (const job of jobs) {
+      job.job_id = `drm-${Date.now()}-${++seq}`;
+      job.enqueued = true;
+      await saveJob({ id: job.job_id, status: "queued", percent: 0, title: job.title, url: job.url,
+        course: job.course, filename: job.filename, moveRel: job.moveRel, createdAt: Date.now() });
+    }
+  },
   jobs: async (statuses) => { const j = Object.values(await allJobs()); return statuses ? j.filter((x) => statuses.includes(x.status)) : j; },
   job: async (id) => (await allJobs())[id] || null,
   cancel: async (id) => { await chrome.runtime.sendMessage({ target: "offscreen", type: "hls-cancel", jobId: id }).catch(() => {}); await saveJob({ id, status: "cancelled" }); return { ok: true }; },

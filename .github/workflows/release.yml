@@ -1,0 +1,42 @@
+name: Release zip
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Work out the version
+        id: version
+        run: |
+          base=$(python3 -c "import json; print(json.load(open('extension/manifest.json'))['version'])")
+          echo "tag=v${base}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      # git archive packs only tracked files, so nothing ignored or local leaks in.
+      # The asset keeps one fixed name so /releases/latest/download/Study-stash.zip
+      # always works and every download is counted against a release asset.
+      - name: Build the zip
+        run: git archive --format=zip --prefix=Study-stash/ -o Study-stash.zip HEAD
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" Study-stash.zip \
+            --target "$GITHUB_SHA" \
+            --title "Study Stash $TAG" \
+            --generate-notes \
+            --latest

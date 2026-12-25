@@ -46,6 +46,41 @@ function call(payload, timeoutMs = 120000) {
   });
 }
 
+/** Like call(), but over a port so the helper can send progress ticks
+ *  ({ progress: true, ... }) before its final reply. */
+function callWithProgress(payload, onProgress, timeoutMs = 120000) {
+  return new Promise((resolve, reject) => {
+    let port;
+    try { port = chrome.runtime.connectNative(HOST); } catch (err) { reject(err); return; }
+    let done = false;
+    let timer = null;
+    const finish = (fn, arg) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try { port.disconnect(); } catch { /* already gone */ }
+      fn(arg);
+    };
+    timer = setTimeout(() => finish(reject, new Error("the helper did not respond — is it installed?")), timeoutMs);
+    port.onDisconnect.addListener(() => {
+      const err = chrome.runtime.lastError;
+      finish(reject, new Error((err && err.message) || "the helper disconnected — is it installed?"));
+    });
+    port.onMessage.addListener((msg) => {
+      if (msg && msg.progress) {
+        try { onProgress(msg); } catch { /* a UI hiccup must not kill the download */ }
+        return;
+      }
+      if (!msg || !msg.ok) finish(reject, new Error((msg && msg.error) || "helper reported an error"));
+      else finish(resolve, msg);
+    });
+    try { port.postMessage({ ...payload, progress: true }); } catch (err) { finish(reject, err); }
+  });
+}
+
+const callMaybeProgress = (payload, onProgress, timeoutMs) =>
+  onProgress ? callWithProgress(payload, onProgress, timeoutMs) : call(payload, timeoutMs);
+
 export async function nativePing() {
   return call({ op: "ping" }, 4000);
 }
@@ -59,6 +94,8 @@ export async function nativeAvailable() {
   }
 }
 
+/** Device files dropped into extension/cdm, found by extension (*.wvd, *.prd). */
+export const nativeCdmScan = () => call({ op: "cdm-scan" }, 15000);
 export const nativeDrives = () => call({ op: "drives" }, 15000);
 export const nativeList = (path) => call({ op: "list", path }, 20000);
 /** Every file and folder under a library folder, a few levels deep (helper 1.2+). */
@@ -122,8 +159,8 @@ export const nativePlayReadyTestLicense = (pssh) => call({ op: "playready-test-l
 export const nativePlayReadyStatus = () => call({ op: "playready-status" }, 15000);
 export const nativePlayReadyLicense = ({ pssh, licenseUrl, headers = {} }) =>
   call({ op: "playready-license", pssh, licenseUrl, headers }, 60000);
-export const nativePlayReadyInstall = ({ name, prdBase64, licenseHosts = [] }) =>
-  call({ op: "playready-install", name, prdBase64, licenseHosts }, 15 * 60 * 1000);
+export const nativePlayReadyInstall = ({ name, prdBase64, licenseHosts = [], onProgress = null }) =>
+  callMaybeProgress({ op: "playready-install", name, prdBase64, licenseHosts }, onProgress, 16 * 60 * 1000);
 export const nativePlayReadyStart = () =>
   call({ op: "playready-start" }, 45000);
 export const nativePlayReadyDecrypt = ({ videosDir, outDir = null, resume = true }) =>
@@ -135,11 +172,13 @@ export const nativePlayReadyDownloadAndDecrypt = ({
   headers = {},
   licenseUrl = null,
   resume = true,
+  onProgress = null,
 }) =>
-  call(
+  callMaybeProgress(
     { op: "playready-download-and-decrypt", streamUrl, outDir, filename, headers, licenseUrl, resume },
+    onProgress,
     30 * 60 * 1000
   );
 
-export const nativeDashDownload = ({ url, output, referer = "", headers = [] }) =>
-  call({ op: "dash-download", url, output, referer, headers }, 30 * 60 * 1000);
+export const nativeDashDownload = ({ url, output, referer = "", headers = [], onProgress = null }) =>
+  callMaybeProgress({ op: "dash-download", url, output, referer, headers }, onProgress, 30 * 60 * 1000);

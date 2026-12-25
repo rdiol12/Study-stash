@@ -3,6 +3,7 @@ import { findCourse, fetchCurriculum, buildPlan, freshLicenseToken } from "./cou
 import { installNameGuard } from "./name-guard.js";
 import { nativeExists, nativeUpdateCheck, nativeUpdateApply, nativePlayReadyStart, nativePlayReadyTestLicense, nativePlayReadyStatus } from "./native.js";
 import { autoPlayReadyDecrypt } from "./playready-auto.js";
+import { installPlayReady } from "./playready-install.js";
 import { setConcurrency } from "./gate.js";
 
 // exactly one listener is allowed across ALL extension contexts, and download
@@ -177,7 +178,9 @@ async function jobStack() {
         items.push({
           kind: "1080p", mode: "hd", jobId: stub.id, index, title: base(e.path), status: map[e.state] || "queued",
           course: job.courseTitle || "Downloads",
-          percent: e.state === "complete" ? 100 : e.state === "active" ? 50 : 0,
+          percent: e.state === "complete" ? 100
+            : e.state === "active" && e.segTotal ? Math.min(99, Math.round((100 * (e.segDone || 0)) / e.segTotal))
+            : 0,
           error: e.state === "error" ? e.reason : null, created: job.created || 0,
         });
       });
@@ -246,6 +249,7 @@ function wake() {
   // Start the per-user PlayReady service after browser startup if it was installed.
   // Missing setup is expected on a fresh install and must not block other features.
   nativePlayReadyStart().catch(() => {});
+  vv.syncCdmFolder().catch(() => {});
   // the offscreen worker dies with the extension; revive any unfinished job
   resumeHdJobs().catch(() => {});
 }
@@ -349,6 +353,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
         default: throw new Error(`unknown PRD op: ${msg.type}`);
       }
     })().then((data) => reply({ ok: true, data }))
+      .catch((err) => reply({ ok: false, error: err.message || String(err) }));
+    return true;
+  }
+  if (msg && msg.type === "playready:install") {
+    installPlayReady({ name: msg.name, prdBase64: msg.prdBase64, licenseHosts: msg.licenseHosts })
+      .then((data) => reply({ ok: true, data }))
       .catch((err) => reply({ ok: false, error: err.message || String(err) }));
     return true;
   }
@@ -582,6 +592,7 @@ async function grabCourseCourse(courseUrl, tabId) {
         assetId: isPlayed ? null : lec.assetId,
         title: lec.name,
         course: plan.courseTitle,
+        maxHeight: Number(prefs.quality) || undefined,
         filename: destSub ? `${destSub}/${moveRel}` : moveRel,
         moveRel,
         content_key: `course:${plan.courseTitle}:${lec.name}`,
@@ -614,26 +625,30 @@ async function grabCourseCourse(courseUrl, tabId) {
   const lanes = Math.min(12, Math.max(1, Number(parallel) || Number(prefs.hd_lanes) || 3));
   setConcurrency(lanes); // cap TOTAL across the DRM + 1080p pools, not per-pool
 
-  let next = 0, first = null;
+  await vv.Keyframe.enqueue(jobs);
+  let next = 0;
   async function worker() {
     while (next < jobs.length) {
       const job = jobs[next++];
-      // Refresh the token right before this job starts, so it hasn't expired —
-      // the JWT is only valid ~5 min from minting. The played lecture already
-      // has a live sniffed URL (no assetId), so it is skipped here.
+      // The JWT is only valid ~5 min from minting, so the engine mints it right
+      // before the license request, after any wait for a download slot. The
+      // played lecture already has a live sniffed URL (no assetId).
       if (job.assetId) {
-        const tok = await freshLicenseToken(parsed.portal, job.assetId);
-        if (tok) job.license_url = licenseUrlFor(tok);
+        const assetId = job.assetId;
+        job.refreshLicense = async () => {
+          const tok = await freshLicenseToken(parsed.portal, assetId);
+          return tok ? licenseUrlFor(tok) : null;
+        };
       }
-      const r = await vv.Keyframe.download(job);
-      if (!first) first = r && r.id;
+      try { await vv.Keyframe.download(job); } catch (err) { console.warn("DRM lecture failed:", err && err.message); }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, worker));
-  return { queued: jobs.length, skipped, first, lanes };
+  // Not awaited: the caller gets its reply now and follows progress via job-stack.
+  Promise.all(Array.from({ length: Math.min(lanes, jobs.length) }, worker)).finally(() => refreshBadge());
+  return { queued: jobs.length, skipped, first: jobs[0].job_id, lanes };
 }
 
-const COURSE_HOST = /(^|\.)(course\.com|practicu\.com)$/i;
+const COURSE_HOST = /(^|\.)(courseplatform\.com|practicu\.com)$/i;
 const tabDrmJobs = new Map();
 
 /** Course ops from the on-page bar (and the popup's discard/clear). The

@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import struct
 import sys
+import time
 import re
 import urllib.error
 import urllib.request
@@ -42,6 +43,30 @@ BLOCKED = [
     os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), ""),
     os.environ.get("ProgramData", r"C:\ProgramData"),
 ]
+
+
+WORK_DIR_NAME = ".studystash-work"
+_MPD_KID_RE = re.compile(r"default_KID\s*=\s*[\"']([0-9a-fA-F-]{32,36})[\"']")
+_INSTALL_STEP_RE = re.compile(r"^@@STEP (\d+)/(\d+) (.+)$")
+_FFMPEG_DURATION_RE =re.compile(r"Duration:\s*(\d+):(\d\d):(\d\d(?:\.\d+)?)")
+
+# Progress is only sent when the request asked for it: a one-shot
+# sendNativeMessage caller would take the first progress tick as its reply.
+_PROGRESS = {"id": None, "on": False, "last": 0.0}
+
+
+def emit_progress(force=False, **fields):
+    if not _PROGRESS["on"]:
+        return
+    if not force:
+        now = time.monotonic()
+        if now - _PROGRESS["last"] < 0.5:
+            return
+        _PROGRESS["last"] = now
+    try:
+        send_message({"progress": True, "id": _PROGRESS["id"], **fields})
+    except Exception:
+        _PROGRESS["on"] = False
 
 
 def _read_exactly(n):
@@ -335,16 +360,49 @@ def op_playready_install(msg):
     ]
     if clean_hosts:
         command.extend(["-LicenseHost"] + clean_hosts)
+    import threading
+    proc = subprocess.Popen(
+        command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace",
+        cwd=os.path.dirname(script),
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    timed_out = []
+
+    def on_timeout():
+        timed_out.append(True)
+        proc.kill()
+
+    killer = threading.Timer(900, on_timeout)
+    killer.start()
+    tail = []
+
+    def pump_output():
+        for raw in proc.stdout:
+            line = raw.strip()
+            if not line:
+                continue
+            step = _INSTALL_STEP_RE.match(line)
+            if step:
+                emit_progress(force=True, step=int(step.group(1)), total=int(step.group(2)), label=step.group(3))
+            else:
+                tail.append(line)
+                del tail[:-40]
+                emit_progress(force=True, line=line[:500])
+
+    # The service the installer starts can keep the pipe open after PowerShell
+    # exits, so wait on the process, not on end-of-output.
+    reader = threading.Thread(target=pump_output, daemon=True)
+    reader.start()
     try:
-        result = subprocess.run(
-            command, capture_output=True, text=True, timeout=900,
-            cwd=os.path.dirname(script),
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        )
-    except subprocess.TimeoutExpired:
+        code = proc.wait()
+    finally:
+        killer.cancel()
+    reader.join(timeout=5)
+    if timed_out:
         raise RuntimeError("PlayReady installation timed out after 15 minutes")
-    if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "PowerShell setup failed").strip()
+    if code != 0:
+        detail = "\n".join(tail).strip() or "PowerShell setup failed"
         raise RuntimeError("PlayReady setup failed: " + detail[-1800:])
     return {
         "installed": True,
@@ -677,42 +735,54 @@ def _ensure_playready_keys(keys_path, pssh_b64, license_url, headers):
         return False
 
 
-def _cleanup_work_dir(work_dir, out_dir, muxed_path, final_outputs):
-    """Remove temp segments, assembled tracks, and intermediate files after a successful mux."""
-    import shutil
-    keep = set()
-    if muxed_path:
-        keep.add(os.path.normpath(muxed_path))
-    for p in (final_outputs or []):
-        keep.add(os.path.normpath(p))
-    out_norm = os.path.normpath(out_dir)
-    for entry in os.listdir(out_norm):
-        full = os.path.join(out_norm, entry)
-        if os.path.normpath(full) in keep:
-            continue
-        if os.path.isdir(full):
-            shutil.rmtree(full, ignore_errors=True)
-        elif entry.endswith((".meta.json", ".m4s", ".init.mp4")):
-            try:
-                os.remove(full)
-            except OSError:
-                pass
-    for name in ("video.mp4", "audio.mp4"):
-        p = os.path.join(out_norm, name)
-        if os.path.isfile(p) and os.path.normpath(p) not in keep:
-            try:
-                os.remove(p)
-            except OSError:
-                pass
+def _decryptor():
+    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
+    import playready_decryptor
+    return playready_decryptor
+
+
+def _stream_work_dir(out_dir, stream_url):
+    """A private scratch folder for one stream, so nothing of the user's is ever in it."""
+    import hashlib
+    from urllib.parse import urlparse
+    parts = urlparse(stream_url)
+    tag = hashlib.sha256((parts.netloc + parts.path).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(out_dir, WORK_DIR_NAME, tag)
+
+
+def _cleanup_work_dir(work_dir):
+    work_dir = os.path.normpath(str(work_dir))
+    parent = os.path.dirname(work_dir)
+    if os.path.basename(parent) != WORK_DIR_NAME:
+        return
+    shutil.rmtree(work_dir, ignore_errors=True)
+    try:
+        os.rmdir(parent)
+    except OSError:
+        pass
+
+
+def _stored_kids(pd, keys_path):
+    try:
+        with open(keys_path, "r", encoding="utf-8") as stream:
+            return set(pd.parse_keys(stream.read()))
+    except Exception:
+        return set()
+
+
+def _manifest_kids(mpd_xml):
+    return {k.replace("-", "").lower() for k in _MPD_KID_RE.findall(mpd_xml)}
 
 
 def op_playready_download_and_decrypt(msg):
     """End-to-end: download a DASH/HLS/MP4 stream URL and decrypt it with saved PlayReady keys.
 
     When the stream is an MPD manifest, the PlayReady PSSH and license URL are
-    extracted from its ContentProtection elements.  If keys.json does not yet
-    exist the pyplayready CDM acquires a license automatically, so the caller
-    does not need to run a separate license step.
+    extracted from its ContentProtection elements.  A license is acquired
+    automatically whenever the key store lacks a key the content needs, so the
+    caller does not need to run a separate license step.
     """
     root = os.environ.get("LOCALAPPDATA")
     if not root:
@@ -726,28 +796,44 @@ def op_playready_download_and_decrypt(msg):
         raise ValueError("streamUrl must be an HTTP(S) URL")
     if not out_dir or not isinstance(out_dir, str) or not out_dir.strip():
         out_dir = os.path.join(os.path.expanduser("~"), "Videos", "StudyStash")
-        os.makedirs(out_dir, exist_ok=True)
+    os.makedirs(out_dir, exist_ok=True)
     if not isinstance(headers, dict):
         raise ValueError("headers must be an object")
 
     keys_path = os.path.join(root, "StudyStash", "PlayReady", "keys.json")
 
-    repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    if repo_root not in sys.path:
-        sys.path.insert(0, repo_root)
     from pathlib import Path
-    import playready_decryptor as pd
+    pd = _decryptor()
 
-    work_dir = Path(out_dir)
+    resume = bool(msg.get("resume", True))
+    work_dir = Path(_stream_work_dir(out_dir, stream_url))
+    safe_name = re.sub(r'[\\/:*?"<>|]+', "_", str(filename)).strip() or "video.mp4"
+    if not safe_name.lower().endswith(".mp4"):
+        safe_name += ".mp4"
+
+    license_source = {"pssh": msg.get("pssh") or None, "url": license_url, "tried": False}
+    _ensure_playready_keys._last_error = None
+
+    def license_note():
+        err = getattr(_ensure_playready_keys, "_last_error", None)
+        return f"; license request failed: {err}" if err else ""
+
+    def acquire_keys():
+        if license_source["tried"] or not license_source["pssh"] or not license_source["url"]:
+            return False
+        license_source["tried"] = True
+        emit_progress(force=True, stage="acquiring keys")
+        return _ensure_playready_keys(keys_path, license_source["pssh"], license_source["url"], headers)
+
+    def read_keys():
+        return Path(keys_path).read_text(encoding="utf-8")
+
     if stream_url.lower().split("?", 1)[0].endswith(".mpd"):
-        # Fetch the MPD manifest so we can extract PSSH + license URL and
-        # download tracks from the same XML without a second network round-trip.
         import urllib.request as _ur
         req = _ur.Request(stream_url, headers=dict(headers or {}), method="GET")
         with _ur.urlopen(req, timeout=30) as resp:
             mpd_xml = resp.read().decode("utf-8", errors="replace")
 
-        # Auto-extract PlayReady PSSH and license URL from the manifest
         manifest_pssh = pd.extract_playready_pssh(mpd_xml)
         manifest_la = pd.extract_playready_la_url(mpd_xml)
         # Prefer the sniffer URL (license_url) when it targets the same host as the
@@ -757,34 +843,39 @@ def op_playready_download_and_decrypt(msg):
             from urllib.parse import urlparse
             sniffer_host = urlparse(license_url).hostname or ""
             manifest_host = urlparse(manifest_la).hostname or ""
-            if sniffer_host == manifest_host:
-                effective_license = license_url
-            else:
-                effective_license = manifest_la
+            effective_license = license_url if sniffer_host == manifest_host else manifest_la
         else:
             effective_license = license_url or manifest_la
-        effective_pssh = manifest_pssh
+        license_source["pssh"] = manifest_pssh
+        license_source["url"] = effective_license
 
-
-        # Acquire keys from the pyplayready CDM if we don't have them yet
-        if not os.path.isfile(keys_path) or os.path.getsize(keys_path) < 10:
-            if effective_pssh and effective_license:
-                _ensure_playready_keys(keys_path, effective_pssh, effective_license, headers)
+        have = _stored_kids(pd, keys_path)
+        if not have or not _manifest_kids(mpd_xml) <= have:
+            acquire_keys()
 
         if not os.path.isfile(keys_path):
             detail = getattr(_ensure_playready_keys, "_last_error", None)
             raise RuntimeError(
                 "No PlayReady keys available. "
-                + ("Manifest had no PlayReady PSSH — provide PSSH and license URL manually." if not effective_pssh
+                + ("Manifest had no PlayReady PSSH — provide PSSH and license URL manually." if not manifest_pssh
                    else ("license server " + detail if detail else "Could not acquire keys — check the license URL and PlayReady CDM setup."))
             )
 
+        def on_segments(done, total, nbytes):
+            emit_progress(
+                stage="downloading",
+                percent=round(90 * done / total) if total else 0,
+                segDone=done, segTotal=total, bytes=nbytes,
+            )
+
         mpd_out = work_dir / "_mpd_assembled"
+        dec_dir = work_dir / "decrypted"
         track_entries = pd.download_selected_mpd_tracks(
             mpd_url=stream_url,
             work_dir=work_dir,
             out_dir=mpd_out,
             headers=headers,
+            progress=on_segments,
         )
         role_by_stem = {Path(e["path"]).stem: e["role"] for e in track_entries if e.get("ok") and e.get("path")}
         assembled_ok = [e["path"] for e in track_entries if e.get("ok") and e.get("path")]
@@ -798,15 +889,24 @@ def op_playready_download_and_decrypt(msg):
                 "errorCode": last_err.get("errorCode"),
                 "detail": last_err.get("detail"),
             }
-        dec_results = pd.decrypt_videos_strict(
-            videos_dir=mpd_out,
-            out_dir=Path(out_dir),
-            key_source=Path(keys_path).read_text(encoding="utf-8"),
-            mp4decrypt_bin=pd.resolve_tool("mp4decrypt"),
-            mp4info_bin=pd.resolve_tool("mp4info"),
-            ffprobe_bin=pd.resolve_tool("ffprobe"),
-            resume=bool(msg.get("resume", True)),
-        )
+
+        def decrypt():
+            return pd.decrypt_videos_strict(
+                videos_dir=mpd_out,
+                out_dir=dec_dir,
+                key_source=read_keys(),
+                mp4decrypt_bin=pd.resolve_tool("mp4decrypt"),
+                mp4info_bin=pd.resolve_tool("mp4info"),
+                ffprobe_bin=pd.resolve_tool("ffprobe"),
+                resume=resume,
+            )
+
+        emit_progress(force=True, stage="decrypting", percent=92)
+        dec_results = decrypt()
+        if any(r.status == "skipped_missing_keys" for r in dec_results) and acquire_keys():
+            emit_progress(force=True, stage="decrypting", percent=92)
+            dec_results = decrypt()
+
         verified_by_role: dict[str, Path] = {}
         for r in dec_results:
             if r.status == "decrypted" and r.output:
@@ -815,15 +915,12 @@ def op_playready_download_and_decrypt(msg):
                     role = role_by_stem.get(r.output.stem, r.output.stem)
                     verified_by_role[role] = r.output
 
-        final_outputs = [str(p) for p in verified_by_role.values()]
         video_path = verified_by_role.get("video")
         audio_path = verified_by_role.get("audio")
         muxed_path = None
         duration_ok = True
         if video_path and audio_path:
-            safe_name = re.sub(r'[\\/:*?"<>|]+', "_", str(filename)).strip() or "video.mp4"
-            if not safe_name.lower().endswith(".mp4"):
-                safe_name += ".mp4"
+            emit_progress(force=True, stage="muxing", percent=96)
             mux_target = Path(out_dir) / safe_name
             m_ok, _, _ = pd.mux_audio_video_mp4(video_path, audio_path, mux_target)
             if m_ok:
@@ -834,45 +931,66 @@ def op_playready_download_and_decrypt(msg):
                     duration_ok = False
                 if d_ok and duration_ok:
                     muxed_path = str(mux_target)
+                else:
+                    mux_target.unlink(missing_ok=True)
 
-        if muxed_path or final_outputs:
-            _cleanup_work_dir(work_dir, out_dir, muxed_path, final_outputs)
+        final_outputs = [muxed_path] if muxed_path else []
+        if not muxed_path:
+            stem = safe_name[:-4]
+            for role, src in verified_by_role.items():
+                name = safe_name if len(verified_by_role) == 1 else f"{stem}.{role}.mp4"
+                dest = Path(out_dir) / name
+                os.replace(src, dest)
+                final_outputs.append(str(dest))
 
+        if final_outputs:
+            _cleanup_work_dir(work_dir)
+
+        missing = sorted({k for r in dec_results for k in r.missing_kids})
+        detail = f"assembled {len(assembled_ok)} role(s), verified {len(verified_by_role)}"
+        if missing:
+            detail += f"; missing keys: {', '.join(missing)}" + license_note()
         return {
-            "ok": bool(muxed_path or final_outputs),
+            "ok": bool(final_outputs),
             "source": stream_url,
-            "status": "decrypted" if (muxed_path or final_outputs) else "decrypt_failed",
-            "output": muxed_path or (final_outputs[0] if final_outputs else None),
+            "status": "decrypted" if final_outputs else "decrypt_failed",
+            "output": final_outputs[0] if final_outputs else None,
             "outputs": final_outputs,
             "durationVerified": duration_ok,
-            "errorCode": None if (muxed_path or final_outputs) else "DECRYPT_FAILED",
-            "detail": f"assembled {len(assembled_ok)} role(s), verified {len(verified_by_role)}",
+            "errorCode": None if final_outputs else "DECRYPT_FAILED",
+            "detail": detail,
         }
 
-    # Non-MPD stream (HLS / direct MP4): try to acquire keys if missing
-    if not os.path.isfile(keys_path) or os.path.getsize(keys_path) < 10:
-        pssh_b64 = msg.get("pssh") or None
-        if pssh_b64 and license_url:
-            _ensure_playready_keys(keys_path, pssh_b64, license_url, headers)
+    # Non-MPD stream (HLS / direct MP4)
+    if not _stored_kids(pd, keys_path):
+        acquire_keys()
     if not os.path.isfile(keys_path):
         raise RuntimeError("No saved PlayReady keys found — provide PSSH and license URL, or use an MPD stream")
 
-    res = pd.download_and_decrypt_stream(
-        stream_url=stream_url,
-        work_dir=work_dir,
-        out_dir=Path(out_dir),
-        filename=str(filename),
-        key_source=Path(keys_path).read_text(encoding="utf-8"),
-        headers=headers,
-        resume=bool(msg.get("resume", True)),
-    )
+    def run():
+        emit_progress(force=True, stage="downloading")
+        return pd.download_and_decrypt_stream(
+            stream_url=stream_url,
+            work_dir=work_dir,
+            out_dir=Path(out_dir),
+            filename=str(filename),
+            key_source=read_keys(),
+            headers=headers,
+            resume=resume,
+        )
+
+    res = run()
+    if res.status == "skipped_missing_keys" and acquire_keys():
+        res = run()
+    if res.status == "decrypted":
+        _cleanup_work_dir(work_dir)
     return {
         "ok": res.status == "decrypted",
         "source": str(res.source),
         "status": res.status,
         "output": str(res.output) if res.output else None,
         "errorCode": res.error_code,
-        "detail": res.detail,
+        "detail": (res.detail or "") + (license_note() if res.status == "skipped_missing_keys" else ""),
     }
 
 
@@ -912,11 +1030,58 @@ def op_playready_close(msg):
         raise RuntimeError("pyplayready did not confirm session closure")
     return {"closed": True, "sessionId": session_id}
 
+def _run_ffmpeg_with_progress(cmd, timeout):
+    """Run ffmpeg, turning its -progress stream into emit_progress() ticks."""
+    import threading
+
+    proc = subprocess.Popen(
+        cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, encoding="utf-8", errors="replace",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    state = {"duration": 0.0, "tail": []}
+
+    def read_stderr():
+        for line in proc.stderr:
+            line = line.strip()
+            if not line:
+                continue
+            if not state["duration"]:
+                m = _FFMPEG_DURATION_RE.search(line)
+                if m:
+                    state["duration"] = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
+            state["tail"] = (state["tail"] + [line])[-5:]
+
+    reader = threading.Thread(target=read_stderr, daemon=True)
+    reader.start()
+    killer = threading.Timer(timeout, proc.kill)
+    killer.start()
+    try:
+        seconds = 0.0
+        nbytes = 0
+        for line in proc.stdout:
+            key, _, value = line.strip().partition("=")
+            if key in ("out_time_us", "out_time_ms") and value.lstrip("-").isdigit():
+                seconds = max(0.0, int(value) / 1_000_000)
+            elif key == "total_size" and value.isdigit():
+                nbytes = int(value)
+            elif key == "progress":
+                duration = state["duration"]
+                fields = {"stage": "downloading", "bytes": nbytes}
+                if duration > 0:
+                    fields["percent"] = min(99, round(100 * seconds / duration))
+                emit_progress(**fields)
+        code = proc.wait()
+    finally:
+        killer.cancel()
+    reader.join(timeout=5)
+    return code, (state["tail"][-1] if state["tail"] else "")
+
+
 def op_dash_download(msg):
     """Download a clear (non-DRM) DASH stream using ffmpeg."""
-    import subprocess
     from pathlib import Path
-    import playready_decryptor as pd
+    pd = _decryptor()
 
     url = msg.get("url", "").strip()
     output = normalise(msg.get("output", ""))
@@ -939,21 +1104,80 @@ def op_dash_download(msg):
         hdr_lines.append(h)
 
     ff = pd.resolve_tool("ffmpeg")
-    cmd = [ff, "-y"]
+    cmd = [ff, "-y", "-nostdin", "-nostats", "-progress", "pipe:1"]
     if hdr_lines:
         cmd += ["-headers", "\r\n".join(hdr_lines) + "\r\n"]
     cmd += ["-i", url, "-c", "copy", "-movflags", "+faststart", output]
 
-    result = subprocess.run(cmd, capture_output=True, text=True, timeout=30 * 60)
-    if result.returncode != 0:
-        err = (result.stderr or "").strip().split("\n")[-1] if result.stderr else "ffmpeg failed"
-        raise RuntimeError(f"ffmpeg exited {result.returncode}: {err}")
+    code, err = _run_ffmpeg_with_progress(cmd, timeout=30 * 60)
+    if code != 0:
+        raise RuntimeError(f"ffmpeg exited {code}: {err or 'ffmpeg failed'}")
 
     size = Path(output).stat().st_size if Path(output).exists() else 0
     return {"output": output, "size": size}
 
 
+def _newest_with_ext(folder, ext, max_bytes):
+    best = None
+    try:
+        for entry in os.scandir(folder):
+            if not entry.is_file() or not entry.name.lower().endswith(ext):
+                continue
+            stat = entry.stat()
+            if not 0 < stat.st_size <= max_bytes:
+                continue
+            if best is None or stat.st_mtime > best[1]:
+                best = (entry, stat.st_mtime)
+    except OSError:
+        return None
+    return best
+
+
+def op_cdm_scan(msg):
+    """Pick up device files dropped into extension/cdm by extension: the newest
+    *.wvd is returned to the extension, the newest *.prd is staged for pyplayready."""
+    root = os.environ.get("LOCALAPPDATA") or ""
+    folder = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "extension", "cdm")
+    out = {"folder": folder}
+
+    wvd = _newest_with_ext(folder, ".wvd", 64 * 1024)
+    if wvd:
+        with open(wvd[0].path, "rb") as stream:
+            out["wvd"] = {"name": wvd[0].name, "mtime": wvd[1],
+                          "b64": base64.b64encode(stream.read()).decode("ascii")}
+
+    prd = _newest_with_ext(folder, ".prd", 512 * 1024)
+    if prd:
+        with open(prd[0].path, "rb") as stream:
+            data = stream.read()
+        app_root = os.path.join(root, "StudyStash", "PlayReady")
+        installed = bool(root) and os.path.isfile(os.path.join(app_root, "client.json")) and \
+            os.path.isfile(os.path.join(app_root, ".venv", "Scripts", "python.exe"))
+        info = {"name": prd[0].name, "mtime": prd[1], "installed": installed}
+        if installed:
+            # playready-status adopts the newest valid file in the devices folder
+            devices = os.path.join(app_root, "devices")
+            os.makedirs(devices, exist_ok=True)
+            dest = os.path.join(devices, prd[0].name)
+            same = False
+            try:
+                with open(dest, "rb") as stream:
+                    same = stream.read() == data
+            except OSError:
+                pass
+            if not same:
+                with open(dest + ".tmp", "wb") as stream:
+                    stream.write(data)
+                os.replace(dest + ".tmp", dest)
+            info["staged"] = True
+        else:
+            info["b64"] = base64.b64encode(data).decode("ascii")
+        out["prd"] = info
+    return out
+
+
 HANDLERS = {
+    "cdm-scan": op_cdm_scan,
     "ping": lambda msg: {"version": VERSION, "python": sys.version.split()[0]},
     "playready-status": op_playready_status,
     "playready-install": op_playready_install,
@@ -1035,11 +1259,14 @@ def main():
         if not handler:
             send_message({"ok": False, "id": msg.get("id"), "error": f"unknown op: {op}"})
             continue
+        _PROGRESS.update(id=msg.get("id"), on=bool(msg.get("progress")), last=0.0)
         try:
             result = handler(msg)
             send_message({"ok": True, "id": msg.get("id"), **result})
         except Exception as exc:
             send_message({"ok": False, "id": msg.get("id"), "error": str(exc)})
+        finally:
+            _PROGRESS["on"] = False
 
 
 if __name__ == "__main__":

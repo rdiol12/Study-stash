@@ -8,7 +8,7 @@
 // fallback URL for a direct <video src>, and the button.
 
 (() => {
-  if (!/(^|\.)course\.com$/i.test(location.hostname) && !/(^|\.)practicu\.com$/i.test(location.hostname)) return;
+  if (!/(^|\.)courseplatform\.com$/i.test(location.hostname) && !/(^|\.)practicu\.com$/i.test(location.hostname)) return;
   if (window.__courseBridge) return;
   window.__courseBridge = true;
 

@@ -232,6 +232,12 @@ async function runDash(id, spec, name, nativeTarget, folder) {
     output: dest,
     referer: spec.referer || "",
     headers,
+    onProgress: (p) => {
+      if (!live.has(id)) return;
+      const patch = { id, stage: p.stage || "downloading DASH" };
+      if (p.percent != null) patch.percent = Math.max(5, Math.min(98, p.percent));
+      saveJob(patch).catch(() => {});
+    },
   });
   return { output: res.output || dest, bytes: res.size || 0 };
 }

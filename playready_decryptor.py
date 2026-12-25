@@ -892,6 +892,7 @@ def download_selected_mpd_tracks(
     out_dir: Path,
     headers: dict[str, str] | None = None,
     timeout: float = 120.0,
+    progress=None,
 ) -> list[dict]:
     """Fetch MPD, select best video/audio representations via select_mpd_tracks(),
     combine segments across periods per track role (video/audio/other), download with Range resume,
@@ -914,6 +915,20 @@ def download_selected_mpd_tracks(
 
     out_dir.mkdir(parents=True, exist_ok=True)
     results: list[dict] = []
+
+    seg_total = sum(1 + len(t["segmentUrls"]) for tracks in grouped.values() for t in tracks)
+    seg_done = 0
+    bytes_done = 0
+
+    def _tick(path: Path) -> None:
+        nonlocal seg_done, bytes_done
+        seg_done += 1
+        try:
+            bytes_done += path.stat().st_size
+        except OSError:
+            pass
+        if progress is not None:
+            progress(seg_done, seg_total, bytes_done)
 
     for role, role_tracks in grouped.items():
         assembled_parts: list[Path] = []
@@ -971,6 +986,7 @@ def download_selected_mpd_tracks(
                 last_err = (False, det_init, err_init)
                 role_ok = False
                 break
+            _tick(init_path)
 
             for s_idx, seg_url in enumerate(track["segmentUrls"]):
                 seg_path = t_dir / f"seg_{s_idx:05d}.m4s"
@@ -980,6 +996,7 @@ def download_selected_mpd_tracks(
                     role_ok = False
                     break
                 seg_paths.append(seg_path)
+                _tick(seg_path)
             if not role_ok:
                 break
             part_mp4 = t_dir / f"{role}_period_{p_idx}.mp4"

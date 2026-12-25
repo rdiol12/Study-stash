@@ -1,5 +1,6 @@
 import { api, getSettings, setSettings } from "./common.js";
-import { nativeDrives, nativePing, nativePlayReadyInstall, nativePlayReadyStatus } from "./native.js";
+import { nativeDrives, nativePing, nativePlayReadyStatus } from "./native.js";
+import { INSTALL_STATE_KEY } from "./playready-install.js";
 import { importPyPlayReadyPrd, getPyPlayReadyPrdStatus, clearPyPlayReadyPrd } from "./prd-device.js";
 
 const $ = (id) => document.getElementById(id);
@@ -92,20 +93,100 @@ function renderPlayReadyStatus(status) {
   }
 }
 
-function renderPlayReadyInstallButton(setup) {
+let installRunning = false;
+
+/** The at-a-glance answer: is PlayReady installed, and what is missing. */
+function renderPlayReadySetup(setup, helperError) {
+  const pill = $("prPill");
+  const summary = $("prSummary");
+  const checks = [
+    ["Python environment", setup?.pythonInstalled],
+    ["pyplayready package", setup?.packageInstalled],
+    ["Device file", setup?.deviceInstalled],
+    ["Device validated", setup?.deviceValidated],
+    ["Local service running", setup?.available],
+  ];
+  const list = $("prChecks");
+  list.textContent = "";
+  for (const [label, ok] of checks) {
+    const li = document.createElement("li");
+    li.textContent = label;
+    if (ok) li.className = "ok";
+    list.appendChild(li);
+  }
+
+  const installed = Boolean(setup?.pythonInstalled && setup?.packageInstalled &&
+    setup?.deviceInstalled && setup?.deviceValidated);
+  const ready = installed && setup.available;
+  if (!installRunning) {
+    if (!setup) {
+      pill.textContent = "Helper not connected";
+      pill.className = "pill pill-bad";
+      summary.textContent = `Cannot check the installation: ${helperError || "native helper error"}`;
+    } else if (ready) {
+      pill.textContent = "Installed";
+      pill.className = "pill pill-ok";
+      summary.textContent = `Running with device ${setup.validatedDeviceName || setup.device}` +
+        (setup.securityLevel ? ` (security level ${setup.securityLevel})` : "") + ".";
+    } else if (installed) {
+      pill.textContent = "Installed · service stopped";
+      pill.className = "pill pill-bad";
+      summary.textContent = "Everything is installed but the local service is not running. Press Install / Start.";
+    } else {
+      pill.textContent = "Not installed";
+      pill.className = "pill pill-bad";
+      summary.textContent = setup.validationError
+        ? `Device file rejected: ${setup.validationError}`
+        : "Missing: " + checks.filter(([, ok]) => !ok).map(([label]) => label.toLowerCase()).join(", ") + ".";
+    }
+  }
+
   const button = $("btnPlayReadyInstall");
-  if (!button || !setup) return;
-  const ready = Boolean(setup.pythonInstalled && setup.packageInstalled &&
-    setup.deviceInstalled && setup.deviceValidated && setup.available);
+  if (installRunning) return;
   if (ready) {
     button.disabled = true;
     button.textContent = "Installed / Running";
     button.title = "pyplayready, the device file, and the local service are already installed and running.";
-  } else if (button.textContent !== "Installing…") {
-    button.disabled = false;
-    button.textContent = "Install / Start pyplayready";
+  } else {
+    button.disabled = !setup;
+    button.textContent = installed ? "Start pyplayready" : "Install / Start pyplayready";
     button.removeAttribute("title");
   }
+}
+
+/** Live install progress, mirrored into storage by the service worker. */
+function renderInstallState(state) {
+  const box = $("prProgress");
+  if (!state) { box.hidden = true; return; }
+  const logEl = $("playreadyInstallLog");
+  if (state.log && state.log.length) {
+    logEl.textContent = state.log.join("\n");
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  const wasRunning = installRunning;
+  installRunning = !!state.running;
+  if (state.running) {
+    const elapsed = Math.max(0, Math.floor((Date.now() - (state.startedAt || Date.now())) / 1000));
+    const pct = state.total ? Math.round((100 * Math.max(0, (state.step || 0) - 0.5)) / state.total) : 0;
+    box.hidden = false;
+    $("prBar").style.width = `${Math.max(3, pct)}%`;
+    $("prStep").textContent = `Step ${state.step || 0} of ${state.total} — ${state.label || "working"} · ${elapsed}s`;
+    $("prPill").textContent = "Installing…";
+    $("prPill").className = "pill pill-wait";
+    $("prSummary").textContent = state.device ? `Installing with ${state.device}. Keep the browser open.` : "Installing. Keep the browser open.";
+    const button = $("btnPlayReadyInstall");
+    button.disabled = true;
+    button.textContent = "Installing…";
+    return;
+  }
+  // only a just-finished run keeps its result on screen
+  const recent = state.finishedAt && Date.now() - state.finishedAt < 10 * 60 * 1000;
+  box.hidden = !recent;
+  if (recent) {
+    $("prBar").style.width = state.ok ? "100%" : $("prBar").style.width || "3%";
+    $("prStep").textContent = state.ok ? (state.label || "Installed and running") : `Failed at step ${state.step || 0} of ${state.total}: ${state.error}`;
+  }
+  if (wasRunning) Promise.all([refreshPrdStatus(), refreshPlayReadyStatus()]).catch(() => {});
 }
 
 async function refreshPlayReadyStatus() {
@@ -126,7 +207,6 @@ async function refreshPlayReadyStatus() {
       setupEl.textContent = setup
         ? `Setup: Python ${setup.pythonInstalled ? "installed" : "missing"} · pyplayready ${setup.packageInstalled ? "installed" : "missing"} · PRD file ${setup.deviceInstalled ? "present" : "missing"} · PRD validation: ${setup.deviceValidated ? `passed (${setup.validatedDeviceName}, security level ${setup.securityLevel})` : setup.validationError ? "failed — " + setup.validationError : "not completed"} · service ${setup.available ? "running" : "stopped"}`
         : `Setup status unavailable: ${setupResult.reason?.message || "native helper error"}`;
-      renderPlayReadyInstallButton(setup);
     }
   } else {
     $("playreadyServiceStatus").textContent = `Could not read PlayReady status: ${playReadyResult.reason?.message || "unknown error"}`;
@@ -136,13 +216,17 @@ async function refreshPlayReadyStatus() {
       ? `Native Messaging host: connected · v${nativeResult.value.version || "unknown"} · Python ${nativeResult.value.python || "unknown"}`
       : `Native Messaging host: unavailable · ${nativeResult.reason?.message || "helper unavailable"}`;
   }
+  renderPlayReadySetup(
+    setupResult.status === "fulfilled" ? setupResult.value : null,
+    setupResult.status === "rejected" ? setupResult.reason?.message : null,
+  );
 }
 
 async function installPlayReadySelection() {
+  // no file chosen: the service worker uses the newest .prd in extension/cdm
   const file = $("prdFile").files?.[0];
-  if (!file) throw new Error("Choose your PlayReady device file first. Its filename and extension do not determine validity.");
-  if (file.size < 1 || file.size > 512 * 1024) throw new Error("The device file must be non-empty and no larger than 512 KiB.");
-  const buffer = await file.arrayBuffer();
+  if (file && (file.size < 1 || file.size > 512 * 1024)) throw new Error("The device file must be non-empty and no larger than 512 KiB.");
+  const buffer = file ? await file.arrayBuffer() : null;
   const licenseHosts = ($("playReadyLicenseHosts").value || "")
     .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
   for (const host of licenseHosts) {
@@ -154,15 +238,18 @@ async function installPlayReadySelection() {
   await chrome.storage.local.set({ playReadyLicenseHosts: licenseHosts.join(", ") });
   // The native installer runs upstream pyplayready Device.load() against the
   // selected bytes. Store metadata only after that check succeeds.
-  const result = await nativePlayReadyInstall({
-    name: file.name,
-    prdBase64: bytesToBase64(buffer),
+  // The service worker owns the install, so its progress survives this page
+  // and a startup auto-install cannot run alongside a manual one.
+  const result = await prdMessage("playready:install", {
+    name: file ? file.name : undefined,
+    prdBase64: buffer ? bytesToBase64(buffer) : undefined,
     licenseHosts,
   });
+  if (result?.alreadyInstalled) return { message: `pyplayready is already installed with ${result.device}; the local service is running.` };
   if (result?.deviceValidated !== true) {
     throw new Error("The installer did not confirm pyplayready device validation.");
   }
-  await importPyPlayReadyPrd(buffer, file.name, result);
+  if (file) await importPyPlayReadyPrd(buffer, file.name, result);
   $("prdFile").value = "";
   return result;
 }
@@ -261,42 +348,28 @@ async function testHelper() {
     const button = $("btnPlayReadyInstall");
     button.disabled = true;
     button.textContent = "Installing…";
-    const logEl = $("playreadyInstallLog");
-    const startedAt = Date.now();
-    const phases = [
-      "Validating selected PRD and license-host settings",
-      "Sending PRD to the local Native Messaging host",
-      "Checking / installing Python and creating the virtual environment",
-      "Installing pyplayready and aiohttp",
-      "Securing the local device file and configuration",
-      "Starting the local service and waiting for its health check"
-    ];
-    let phaseIndex = 0;
-    if (logEl) logEl.textContent = "[" + new Date().toLocaleTimeString() + "] Installation started. Detailed installer output will appear here if the host returns it.";
-    setBanner(phases[0] + " · 0s elapsed. Do not close this settings page.", "info");
-    const progressTimer = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-      if (elapsed > 20 && phaseIndex < 1) phaseIndex = 1;
-      if (elapsed > 35 && phaseIndex < 2) phaseIndex = 2;
-      if (elapsed > 90 && phaseIndex < 3) phaseIndex = 3;
-      if (elapsed > 180 && phaseIndex < 4) phaseIndex = 4;
-      if (elapsed > 300 && phaseIndex < 5) phaseIndex = 5;
-      setBanner(phases[phaseIndex] + " · " + elapsed + "s elapsed. Waiting for the local installer…", "info");
-    }, 1000);
+    $("playreadyInstallLog").textContent = "Installation started…";
+    setBanner("");
     try {
       const result = await installPlayReadySelection();
       setBanner(result.message || "pyplayready installed and started.", "info");
     } catch (err) {
-      const detail = err.message || String(err);
-      if (logEl) logEl.textContent += "\n[" + new Date().toLocaleTimeString() + "] FAILED\n" + detail;
-      setBanner("PlayReady installation failed: " + detail, "error");
+      setBanner("PlayReady installation failed: " + (err.message || String(err)), "error");
     } finally {
-      clearInterval(progressTimer);
-      button.disabled = false;
-      button.textContent = "Install / Start pyplayready";
+      installRunning = false;
       await Promise.all([refreshPrdStatus(), refreshPlayReadyStatus()]);
     }
   });
+
+  // progress arrives through storage, whoever started the install
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[INSTALL_STATE_KEY]) renderInstallState(changes[INSTALL_STATE_KEY].newValue);
+  });
+  setInterval(async () => {
+    if (!installRunning) return; // keeps the elapsed-seconds counter moving
+    renderInstallState((await chrome.storage.local.get(INSTALL_STATE_KEY))[INSTALL_STATE_KEY]);
+  }, 1000);
+  renderInstallState((await chrome.storage.local.get(INSTALL_STATE_KEY))[INSTALL_STATE_KEY]);
   const playReadyConfig = await chrome.storage.local.get(["playReadyLicenseUrl", "playReadyLicenseHosts"]);
   $("playReadyLicenseUrl").value = playReadyConfig.playReadyLicenseUrl || "";
   $("playReadyLicenseHosts").value = playReadyConfig.playReadyLicenseHosts || "";
